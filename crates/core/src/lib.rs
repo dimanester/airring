@@ -15,3 +15,16 @@
 //! allocate without a bound; they return `None` / an error instead.
 
 #![forbid(unsafe_code)]
+
+pub mod advice;
+pub mod bss;
+pub mod chan;
+pub mod export;
+pub mod format;
+pub mod history;
+pub mod ie;
+pub mod mac;
+pub mod oui;
+pub mod synth;
+pub mod text;
+pub mod types;

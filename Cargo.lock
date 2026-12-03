@@ -133,6 +133,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "airring"
+version = "0.1.0"
+dependencies = [
+ "airring-engine",
+ "eframe",
+ "png",
+ "wgpu",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "airring-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "airring-engine"
+version = "0.1.0"
+
+[[package]]
+name = "airring-win"
+version = "0.1.0"
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1666,29 +1692,6 @@ dependencies = [
  "polycool",
  "smallvec",
 ]
-
-[[package]]
-name = "airring"
-version = "0.1.0"
-dependencies = [
- "eframe",
- "airring-engine",
- "png",
- "wgpu",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "airring-core"
-version = "0.1.0"
-
-[[package]]
-name = "airring-engine"
-version = "0.1.0"
-
-[[package]]
-name = "airring-win"
-version = "0.1.0"
 
 [[package]]
 name = "libc"

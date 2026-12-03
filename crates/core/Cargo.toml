@@ -9,3 +9,4 @@ publish.workspace = true
 description = "Platform-independent core of AirRing: 802.11 element parser, channel math, access point model, signal history, channel advice, vendors, export"
 
 [dependencies]
+serde = { version = "1.0.229", features = ["derive"] }

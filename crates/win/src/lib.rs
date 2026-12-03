@@ -16,3 +16,5 @@
 //! * **Standard user only.** Nothing here needs administrator rights.
 //! * **No network.** No sockets, HTTP or DNS; `scripts/check-exe-imports.sh`
 //!   rejects the networking DLLs.
+
+pub mod wlan;

@@ -50,6 +50,10 @@ Reused code drops what AirRing does not need (no sockets, no WinHTTP).
   primary channel, width and segment centers (20/40/80/160/320 MHz, 80+80
   as two ranges), overlap between ranges in MHz, DFS flags for 5 GHz
   channels 52–144, the 2.4 GHz 22 MHz DSSS / 20 MHz OFDM masks.
+  *As built:* occupied ranges are clipped to the band edges (an illegal
+  layout such as 2.4 GHz ch13 with the secondary above ends at 2500 MHz);
+  a segment center that does not hold the primary is replaced by the
+  standard block.
 * `ie`: parser of the raw Information Element blob of a BSS entry. Returns
   an `IeSummary`: SSID bytes (if present), DS Parameter channel, HT
   Operation (secondary channel offset, STA channel width), VHT Operation
@@ -66,6 +70,10 @@ Reused code drops what AirRing does not need (no sockets, no WinHTTP).
   clippy::unwrap_used, clippy::expect_used)]` in the module; unknown or
   truncated elements are skipped, never fatal; total work is linear in the
   blob size; strings go through `text::sanitize_name`.
+  *As built:* `ie/mod.rs` (parser, `IeSummary::{layout, security,
+  generation}`), `ie/reader.rs` (the bounded `Reader`/`Elements`) and
+  `ie/build.rs` (a `Builder` of synthetic blobs for tests and `synth`).
+  "802.11b only" means no OFDM rate; any 6 GHz BSS is at least Wi-Fi 6E.
 * `bss`: the `Bss` model (BSSID, SSID as raw bytes plus display form,
   hidden flag, band, primary channel, center frequency, occupied ranges,
   width with a `width_known` flag, RSSI dBm, link quality 0–100, security,
@@ -76,6 +84,13 @@ Reused code drops what AirRing does not need (no sockets, no WinHTTP).
   scan is kept as stale and dropped after a configurable age (default 60
   s); a "physical AP" grouping links BSSIDs that differ only in the last
   nibble or in the locally administered bit of the same OUI base.
+  *As built:* the channel comes from the center frequency, else from the
+  DS Parameter channel, else the entry is rejected; the generation is the
+  higher of what the elements and the PHY type say (drivers may pass
+  partial elements); `hidden` is sticky and a name revealed by a probe
+  response is kept while later observations of the BSSID are hidden;
+  the layout fields are flat on `Bss` (width, `width_known`, seg0/seg1,
+  ranges).
 * `history`: per-BSSID ring buffer of (time, RSSI) samples, bounded by
   count and age (default 30 min at one sample per scan), with min/max/avg
   over a window. No persistence across runs.
@@ -88,14 +103,28 @@ Reused code drops what AirRing does not need (no sockets, no WinHTTP).
   The own network is excluded from its own interference. Output is a
   ranked list with the reason ("2 strong APs overlap") for the GUI and the
   CLI. The text never claims more than the data shows.
+  *As built:* the reason is a data enum (`Free`, `OnlyWeak`, `Strong`,
+  `Busy`, `Overlap` with counts); GUI and CLI turn it into words. The
+  overlap fraction is shared MHz over the narrower width. 5 GHz lists the
+  20/40/80 MHz options of the six blocks in one ranked list
+  (`best_of_width` filters); 6 GHz ranks the 14 80 MHz blocks. The
+  1/5/9/13 plan is not offered for US/CA. `advise` counts every entry it
+  is given (stale or not); the engine chooses what to pass.
 * `mac`, `oui`, `export`, `text`, `format`: as in LanRing. Export columns:
   SSID, BSSID, vendor, band, channel, width, center MHz, RSSI, quality,
   security, generation, BSS load, first/last seen, connected.
+  *As built:* 22 CSV columns (adds `ssid_hex`, `hidden`, `bssid_private`,
+  `transition`, `pmf`, `stale`; BSS Load as stations plus utilization %);
+  CSV times are ISO 8601 UTC, JSON times unix seconds via an
+  `export::Clock` that maps the engine's monotonic ms to wall time.
 * `synth`: deterministic demo airspace "apartment building": about 40 BSSs
   on 2.4/5/6 GHz with invented SSIDs, real public OUIs of large vendors plus
   random suffixes and a few locally administered BSSIDs, hidden SSIDs, one
   connected network, one open network and one WEP network, slow RSSI
   random walks and an AP that comes and goes. Same seed → same airspace.
+  *As built:* `DemoAirspace::observations(t_ms)` is a pure function of
+  seed and time (smoothed value noise for RSSI), 41 BSSs in 23 physical
+  APs for the default seed.
 
 ### 1.2 win (`airring-win`)
 
@@ -107,6 +136,11 @@ Native Wi-Fi API (`Win32_NetworkManagement_WiFi`), standard user:
   `WlanRegisterNotification` for `WLAN_NOTIFICATION_SOURCE_ACM`
   (`scan_complete`, `scan_fail`, and `scan_list_refresh` where available),
   delivered to a channel; the callback does no work beyond sending.
+  *As built:* events are requested at open time,
+  `Client::open_with_events(Sender<WlanEvent>)`; `WlanEvent { at, iface,
+  kind }` carries the `Instant` taken in the callback and the interface
+  GUID; `EventKind` also has `ScanListRefresh`, connection, interface
+  arrival/removal and network (not) available kinds.
 * `bss_list(iface)`: `WlanGetNetworkBssList` (any SSID, any BSS type) →
   owned `RawBss` per `WLAN_BSS_ENTRY`: SSID bytes (length clamped to 32),
   BSSID, BSS type, PHY type, `lRssi`, `uLinkQuality`, `bInRegDomain`,
@@ -117,6 +151,9 @@ Native Wi-Fi API (`Win32_NetworkManagement_WiFi`), standard user:
   `wlan_intf_opcode_current_connection` → SSID, BSSID, PHY, signal quality,
   RX/TX rate, auth/cipher; plus `wlan_intf_opcode_rssi` and
   `wlan_intf_opcode_channel_number` where supported.
+  *As built:* `Ok(None)` when not connected (`ERROR_INVALID_STATE`,
+  measured) or unsupported; an unknown or removed interface returns
+  `ERROR_NOT_FOUND` everywhere (`wlan::is_interface_gone`).
 * **Location consent.** Since Windows 11 24H2 the calls above return
   `ERROR_ACCESS_DENIED` unless location services are on and desktop apps
   may use location (learn.microsoft.com/windows/win32/nativewifi/
@@ -124,7 +161,14 @@ Native Wi-Fi API (`Win32_NetworkManagement_WiFi`), standard user:
   `Denied` or `Unknown` from the result of a cheap gated call;
   `open_location_settings()` opens `ms-settings:privacy-location`.
   Nothing here changes system settings.
-* `process`, `shell`, `sys`, `console`, `test_util`: from LanRing.
+  *As built:* the gated call is `WlanGetNetworkBssList` (fetched and
+  freed). The denied path is tested synthetically only: switching
+  location off on the measurement PC would change a setting.
+* `capability(iface)`: PHY types and a 6 GHz *hint* (the API exposes no
+  band list: `No` is certain, `Possible` only means an HE/EHT PHY).
+* `process`, `shell`, `sys`, `console`, `test_util`: from LanRing. `shell`
+  keeps only `open_url` (http/https) and `open_settings_page` (validated
+  `ms-settings:` pages) plus the clipboard; nothing launches programs.
 
 Host tests run through `scripts/winrun.sh` with `AIRRING_WIN_FIXED=1` (one
 stable exe path). They only read: interfaces, a scan, the BSS list, the
@@ -144,6 +188,16 @@ which IEs were present), never SSIDs or BSSIDs.
   advice, and send `Event::{Started, Snapshot, Note, ConsentDenied,
   AdapterGone, Stopped}`. Commands: pause, resume, scan now, change
   interface, change interval, stop.
+  *Measured (crates/win/README.md):* `scan_complete` follows `WlanScan`
+  after 1.35–3.54 s, so `wait_scan` times out after 5 s;
+  `scan_list_refresh` arrives in the same millisecond and is one trigger
+  with it; a request made during a running scan is merged silently (no
+  error, no extra notification), so faster than ~2 s buys nothing;
+  Windows also scans by itself about every 61 s, and those completes can
+  serve as free refreshes. `AdapterGone` comes from
+  `EventKind::InterfaceRemoval`, `is_interface_gone` or an empty
+  interface list. The primary channel is taken from `center_khz`; the
+  DS/HT elements agreed with it on every real entry.
 * `Store`: the merged BSS set, history, physical AP groups, advice.
 * CLI (`airring.exe --cli`, also `airring-cli.exe`):
 
@@ -224,9 +278,15 @@ simulator; `--script` drives the GUI for screenshots and assertions.
   `WlanScan` is honored (throttling), which IEs the driver passes.
 * GUI: scripted `--demo` runs in EN/UK, light/dark; only these screenshots
   go to `docs/screenshots`.
-* Measured on one PC (a Wi-Fi 5 adapter, 2.4/5 GHz, Windows
-  11). 6 GHz and Wi-Fi 7 are covered by synthetic tests only; the README
-  says so.
+* Measured on one PC (a Wi-Fi 5 adapter, 2.4/5 GHz, Windows 11 24H2 or
+  later, interface not connected, 4 BSSs nearby). 6 GHz, Wi-Fi 6/7, a
+  connected interface and denied consent are covered by synthetic tests
+  only; the README says so. Results and their design consequences:
+  `crates/win/README.md`.
+* Real-data parser check: the dev example `airring-engine/examples/
+  ie_live.rs` runs `Bss::from_observation` over the live list and prints
+  aggregates only; the element shapes it met are pinned by
+  `crates/core/tests/live_shapes.rs` (synthetic values).
 
 ## 3. Milestones
 
@@ -241,8 +301,9 @@ simulator; `--script` drives the GUI for screenshots and assertions.
 ## 4. Risks
 
 * Location consent off → nothing visible: consent screen, CLI code 3.
-* Scan throttling: updates come in 3–5 s steps; the UI says when the list is
-  from the cache.
+* Scan throttling: Windows does not refuse requests but merges those made
+  during a running scan; completes come at most every ~2 s and 1.4–3.5 s
+  after a request. The UI says when the list is from the cache.
 * Drivers that pass partial IEs: width from HT/VHT if HE/EHT missing,
   otherwise 20 MHz with `width_known = false` ("?").
 * SSIDs with control or bidi characters, invalid UTF-8 or zero bytes:

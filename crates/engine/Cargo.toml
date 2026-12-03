@@ -9,3 +9,9 @@ publish.workspace = true
 description = "AirRing scan loop over a real or simulated Wi-Fi backend, and the headless CLI"
 
 [dependencies]
+
+# Used by the `ie_live` dev example only, until the scan loop (M2) moves
+# them to [dependencies].
+[dev-dependencies]
+airring-core = { version = "0.1.0", path = "../core" }
+airring-win = { version = "0.1.0", path = "../win" }

@@ -10,3 +10,4 @@ description = "Platform-independent core of AirRing: 802.11 element parser, chan
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"

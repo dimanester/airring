@@ -1,0 +1,11 @@
+[package]
+name = "airring-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Platform-independent core of AirRing: 802.11 element parser, channel math, access point model, signal history, channel advice, vendors, export"
+
+[dependencies]

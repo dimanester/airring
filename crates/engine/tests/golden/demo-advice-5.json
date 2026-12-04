@@ -1,0 +1,120 @@
+{
+  "schema": 1,
+  "tool": "airring 0.1.0",
+  "exported": 1796378401,
+  "interface": "Demo Wi-Fi 6E adapter",
+  "notes": [],
+  "advice": [
+    {
+      "band": "5",
+      "current": 44,
+      "alt_plan": false,
+      "candidates": [
+        {
+          "rank": 1,
+          "channel": 140,
+          "center": 142,
+          "width": "40",
+          "score": 0.062,
+          "overlapping": 1,
+          "strong": 0,
+          "dfs": true,
+          "alt_plan": false,
+          "current": false,
+          "reason": {
+            "kind": "only_weak",
+            "count": 1
+          },
+          "reason_text": "only 1 weak network overlaps"
+        },
+        {
+          "rank": 2,
+          "channel": 136,
+          "center": 136,
+          "width": "20",
+          "score": 0.062,
+          "overlapping": 1,
+          "strong": 0,
+          "dfs": true,
+          "alt_plan": false,
+          "current": false,
+          "reason": {
+            "kind": "only_weak",
+            "count": 1
+          },
+          "reason_text": "only 1 weak network overlaps"
+        },
+        {
+          "rank": 3,
+          "channel": 140,
+          "center": 140,
+          "width": "20",
+          "score": 0.062,
+          "overlapping": 1,
+          "strong": 0,
+          "dfs": true,
+          "alt_plan": false,
+          "current": false,
+          "reason": {
+            "kind": "only_weak",
+            "count": 1
+          },
+          "reason_text": "only 1 weak network overlaps"
+        },
+        {
+          "rank": 4,
+          "channel": 144,
+          "center": 144,
+          "width": "20",
+          "score": 0.062,
+          "overlapping": 1,
+          "strong": 0,
+          "dfs": true,
+          "alt_plan": false,
+          "current": false,
+          "reason": {
+            "kind": "only_weak",
+            "count": 1
+          },
+          "reason_text": "only 1 weak network overlaps"
+        },
+        {
+          "rank": 5,
+          "channel": 108,
+          "center": 110,
+          "width": "40",
+          "score": 0.334,
+          "overlapping": 2,
+          "strong": 1,
+          "dfs": true,
+          "alt_plan": false,
+          "current": false,
+          "reason": {
+            "kind": "strong",
+            "strong": 1,
+            "total": 2
+          },
+          "reason_text": "2 networks overlap, 1 of them strong"
+        },
+        {
+          "rank": 26,
+          "channel": 36,
+          "center": 42,
+          "width": "80",
+          "score": 0.72,
+          "overlapping": 4,
+          "strong": 1,
+          "dfs": false,
+          "alt_plan": false,
+          "current": true,
+          "reason": {
+            "kind": "strong",
+            "strong": 1,
+            "total": 4
+          },
+          "reason_text": "4 networks overlap, 1 of them strong"
+        }
+      ]
+    }
+  ]
+}

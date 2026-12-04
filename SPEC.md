@@ -212,6 +212,25 @@ which IEs were present), never SSIDs or BSSIDs.
   0 OK, 1 cannot start (no Wi-Fi adapter, service stopped), 2 usage error,
   3 location consent denied (with the settings hint on stderr), 130 Ctrl+C.
 
+*M2:* the loop is `monitor::start(Box<dyn Backend>, MonitorConfig)` →
+(`MonitorHandle`, `Receiver<Event>`) on one thread; there is no separate
+`Store` type: the loop keeps the core `BssSet` and computes the advice,
+while each consumer feeds its own `History` from the snapshots (the
+snapshot carries the merged set, the stale flags and the advice). The
+backend method is `connection` (not `current_connection`); `now_ms` and
+`sleep_until(until, &Wake)` let the simulator run on a virtual clock so
+the loop tests are exact. Events add `NoAdapter` (no interface or the
+WLAN service stopped, retried every 10 s) and `Paused(bool)`;
+`ScanWait::NotRequested` covers `--no-scan` and a refused request. The
+advice is computed over the entries of the latest list only (stale ones
+may be gone), with the own network excluded. The CLI is
+`airring-cli.exe` (console subsystem) and `airring.exe --cli`; it adds
+`--all` (stale entries, every advice option), `--count N` with
+`--watch`, `--interface #` (by number), `--demo`, `--version`; exit code 1
+also covers an unknown interface and no result within 30 s, and
+`--list-interfaces` with a scan option is a usage error. Details:
+`crates/engine/README.md`.
+
 ### 1.4 app (`airring`)
 
 Layout (as LanRing): toolbar (interface, Pause/Scan now, interval, band
@@ -263,6 +282,24 @@ Settings (`%APPDATA%\AirRing\data\app.ron`, versioned and sanitized as in
 LanRing): language, theme, scan interval, color mode, history window,
 stale age, show 6 GHz sector, pinned BSSIDs and labels. `--demo` uses the
 simulator; `--script` drives the GUI for screenshots and assertions.
+
+*M2:* the ring, the history graph and the advice view are placeholders
+behind the contracts M3 keeps (`ring::show`, `history_view::show`,
+`advice_view::show`; `crates/app/README.md`): annular sectors per occupied
+range instead of hills with flanks, 5 GHz gaps not yet compressed, no scan
+pulse. The advice is a toggleable card in the left panel under the
+connected-network card rather than a separate panel. Beyond the spec: a
+Load column (hidden by default) and columns that step aside on a narrow
+table ("no room" in the header menu); status screens also for "no Wi-Fi
+adapter" and "the adapter is gone"; settings add start paused, show stale
+entries, the 6 GHz sector as Automatic / Always / Never, group by network
+name, the visible columns, the sort and the panel toggles; the interval
+choices are 2 / 5 / 10 / 30 s. `--demo=consent-denied|no-adapter|gone`
+starts the simulator in those states. Scripts need `--demo`; `--live
+--script-file` (development only) drives the window on the real adapter
+and its harness log leaves out BSSIDs, names, copied text and the window
+title. Screenshots stay in the git-ignored `shots/` until the M3/M4 set
+goes to `docs/screenshots`.
 
 ## 2. Tests and measurements
 

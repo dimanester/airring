@@ -130,22 +130,12 @@ fn live(scan: bool) -> Result<Vec<Observation>, String> {
         .collect())
 }
 
-/// The engine's mapping of a raw entry to the model input.
+/// The engine's mapping of a raw entry to the model input (shared with
+/// the scan loop), with the connected flag the loop would set.
 fn observation(b: &RawBss, connected: bool) -> Observation {
-    Observation {
-        bssid: b.bssid,
-        ssid: b.ssid.clone(),
-        phy_type: u32::try_from(b.phy_type.raw()).unwrap_or(0),
-        rssi_dbm: b.rssi_dbm,
-        link_quality: u8::try_from(b.link_quality.min(100)).unwrap_or(100),
-        center_khz: b.center_khz,
-        beacon_period: b.beacon_period,
-        capability: b.capability,
-        in_reg_domain: b.in_reg_domain,
-        ie: b.ie.clone(),
-        seen_ms: 0,
-        connected,
-    }
+    let mut o = airring_engine::winnet::observation(b, 0, airring_engine::winnet::filetime_now());
+    o.connected = connected;
+    o
 }
 
 /// Agree / disagree / absent counter of one channel cross-check.

@@ -1,0 +1,1653 @@
+{
+  "schema": 1,
+  "tool": "airring 0.1.0",
+  "exported": 1796378401,
+  "interface": "Demo Wi-Fi 6E adapter",
+  "notes": [],
+  "bss": [
+    {
+      "ssid": "ASUS_B0",
+      "ssid_hex": "415355535f4230",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "04:D9:F5:46:E0:B0",
+      "bssid_private": false,
+      "vendor": "ASUSTek COMPUTER",
+      "ap_group": "04D9F546E0B0",
+      "band": "2.4",
+      "channel": 1,
+      "center_mhz": 2412,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2402,
+          "hi_mhz": 2422
+        }
+      ],
+      "rssi_dbm": -63,
+      "quality": 74,
+      "security": {
+        "auth": "WPA3-Personal",
+        "transition": false,
+        "pmf": "required"
+      },
+      "generation": "Wi-Fi 7",
+      "phy_type": 11,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 3,
+        "utilization_pct": 18
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 4,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "MikroTik-385D20",
+      "ssid_hex": "4d696b726f54696b2d333835443230",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "4C:5E:0C:38:5D:20",
+      "bssid_private": false,
+      "vendor": "Routerboard.com",
+      "ap_group": "4C5E0C385D20",
+      "band": "2.4",
+      "channel": 1,
+      "center_mhz": 2412,
+      "width": "40",
+      "ranges": [
+        {
+          "lo_mhz": 2402,
+          "hi_mhz": 2442
+        }
+      ],
+      "rssi_dbm": -70,
+      "quality": 60,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 4",
+      "phy_type": 7,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 21,
+        "utilization_pct": 8
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Office-5",
+      "ssid_hex": "4f66666963652d35",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "24:5A:4C:1B:3F:00",
+      "bssid_private": false,
+      "vendor": "Ubiquiti",
+      "ap_group": "245A4C1B3F00",
+      "band": "2.4",
+      "channel": 1,
+      "center_mhz": 2412,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2402,
+          "hi_mhz": 2422
+        }
+      ],
+      "rssi_dbm": -75,
+      "quality": 50,
+      "security": {
+        "auth": "WPA2-Enterprise",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 0,
+        "utilization_pct": 48
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Office-5-Guest",
+      "ssid_hex": "4f66666963652d352d4775657374",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "26:5A:4C:1B:3F:00",
+      "bssid_private": true,
+      "vendor": null,
+      "ap_group": "245A4C1B3F00",
+      "band": "2.4",
+      "channel": 1,
+      "center_mhz": 2412,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2402,
+          "hi_mhz": 2422
+        }
+      ],
+      "rssi_dbm": -76,
+      "quality": 48,
+      "security": {
+        "auth": "OWE",
+        "transition": false,
+        "pmf": "required"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 0,
+        "utilization_pct": 48
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "TP-Link_FC80",
+      "ssid_hex": "54502d4c696e6b5f46433830",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "C0:C9:E3:CB:FC:80",
+      "bssid_private": false,
+      "vendor": "TP-LINK",
+      "ap_group": "C0C9E3CBFC80",
+      "band": "2.4",
+      "channel": 1,
+      "center_mhz": 2412,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2402,
+          "hi_mhz": 2422
+        }
+      ],
+      "rssi_dbm": -78,
+      "quality": 44,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 4",
+      "phy_type": 7,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": "Wireless Router",
+      "wps_manufacturer": "TP-Link",
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "dlink-8800",
+      "ssid_hex": "646c696e6b2d38383030",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "1C:7E:E5:6F:88:00",
+      "bssid_private": false,
+      "vendor": "D-Link International",
+      "ap_group": "1C7EE56F8800",
+      "band": "2.4",
+      "channel": 3,
+      "center_mhz": 2422,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2411,
+          "hi_mhz": 2433
+        }
+      ],
+      "rssi_dbm": -81,
+      "quality": 38,
+      "security": {
+        "auth": "WEP",
+        "transition": false,
+        "pmf": "none"
+      },
+      "generation": "Legacy",
+      "phy_type": 5,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": null,
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": null,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Smart_Kettle_B0",
+      "ssid_hex": "536d6172745f4b6574746c655f4230",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "24:0A:C4:A9:BB:B0",
+      "bssid_private": false,
+      "vendor": "Espressif",
+      "ap_group": "240AC4A9BBB0",
+      "band": "2.4",
+      "channel": 4,
+      "center_mhz": 2427,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2417,
+          "hi_mhz": 2437
+        }
+      ],
+      "rssi_dbm": -81,
+      "quality": 38,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 4",
+      "phy_type": 7,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": null,
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 1,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Floor_5",
+      "ssid_hex": "466c6f6f725f35",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "A0:40:A0:DF:6D:50",
+      "bssid_private": false,
+      "vendor": "NETGEAR",
+      "ap_group": "A040A0DF6D50",
+      "band": "2.4",
+      "channel": 4,
+      "center_mhz": 2427,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2417,
+          "hi_mhz": 2437
+        }
+      ],
+      "rssi_dbm": -87,
+      "quality": 26,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 4",
+      "phy_type": 7,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": null,
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Kvartyra-42-Guest",
+      "ssid_hex": "4b766172747972612d34322d4775657374",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "52:C7:BF:13:85:50",
+      "bssid_private": true,
+      "vendor": null,
+      "ap_group": "50C7BF138550",
+      "band": "2.4",
+      "channel": 6,
+      "center_mhz": 2437,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2427,
+          "hi_mhz": 2447
+        }
+      ],
+      "rssi_dbm": -41,
+      "quality": 100,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": "Wireless Router",
+      "wps_manufacturer": "TP-Link",
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Kvartyra-42",
+      "ssid_hex": "4b766172747972612d3432",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "50:C7:BF:13:85:50",
+      "bssid_private": false,
+      "vendor": "TP-LINK",
+      "ap_group": "50C7BF138550",
+      "band": "2.4",
+      "channel": 6,
+      "center_mhz": 2437,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2427,
+          "hi_mhz": 2447
+        }
+      ],
+      "rssi_dbm": -43,
+      "quality": 100,
+      "security": {
+        "auth": "WPA3-Personal",
+        "transition": true,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": "Wireless Router",
+      "wps_manufacturer": "TP-Link",
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Keenetic-3063",
+      "ssid_hex": "4b65656e657469632d33303633",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "50:FF:20:FD:59:90",
+      "bssid_private": false,
+      "vendor": "Keenetic",
+      "ap_group": "50FF20FD5990",
+      "band": "2.4",
+      "channel": 6,
+      "center_mhz": 2437,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2427,
+          "hi_mhz": 2447
+        }
+      ],
+      "rssi_dbm": -64,
+      "quality": 72,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 4,
+        "utilization_pct": 37
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "DIRECT-00-Printer",
+      "ssid_hex": "4449524543542d30302d5072696e746572",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "3C:D9:2B:9C:13:00",
+      "bssid_private": false,
+      "vendor": "Hewlett Packard",
+      "ap_group": "3CD92B9C1300",
+      "band": "2.4",
+      "channel": 6,
+      "center_mhz": 2437,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2427,
+          "hi_mhz": 2447
+        }
+      ],
+      "rssi_dbm": -75,
+      "quality": 50,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 4",
+      "phy_type": 7,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": null,
+      "wps_name": "Printer",
+      "wps_manufacturer": "HP",
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Kvartyra-17",
+      "ssid_hex": "4b766172747972612d3137",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "F4:E3:FB:6D:91:10",
+      "bssid_private": false,
+      "vendor": "HUAWEI",
+      "ap_group": "F4E3FB6D9110",
+      "band": "2.4",
+      "channel": 6,
+      "center_mhz": 2437,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2427,
+          "hi_mhz": 2447
+        }
+      ],
+      "rssi_dbm": -79,
+      "quality": 42,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 4,
+        "utilization_pct": 60
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": null,
+      "ssid_hex": "000000000000000000",
+      "ssid_utf8": true,
+      "hidden": true,
+      "bssid": "CC:2D:21:9B:30:10",
+      "bssid_private": false,
+      "vendor": "Tenda Technology Co.,Ltd.Dongguan branch",
+      "ap_group": "CC2D219B3010",
+      "band": "2.4",
+      "channel": 6,
+      "center_mhz": 2437,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2427,
+          "hi_mhz": 2447
+        }
+      ],
+      "rssi_dbm": -83,
+      "quality": 34,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 4",
+      "phy_type": 7,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": null,
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Room404",
+      "ssid_hex": "526f6f6d343034",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "2C:FD:A1:A6:78:60",
+      "bssid_private": false,
+      "vendor": "ASUSTek COMPUTER",
+      "ap_group": "2CFDA1A67860",
+      "band": "2.4",
+      "channel": 7,
+      "center_mhz": 2442,
+      "width": "40",
+      "ranges": [
+        {
+          "lo_mhz": 2412,
+          "hi_mhz": 2452
+        }
+      ],
+      "rssi_dbm": -80,
+      "quality": 40,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 4",
+      "phy_type": 7,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": null,
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Xiaomi_F060",
+      "ssid_hex": "5869616f6d695f46303630",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "64:09:80:C5:F0:60",
+      "bssid_private": false,
+      "vendor": "Xiaomi Communications",
+      "ap_group": "640980C5F060",
+      "band": "2.4",
+      "channel": 11,
+      "center_mhz": 2462,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2452,
+          "hi_mhz": 2472
+        }
+      ],
+      "rssi_dbm": -65,
+      "quality": 70,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Balcony_EXT",
+      "ssid_hex": "42616c636f6e795f455854",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "F8:1A:67:B5:8A:30",
+      "bssid_private": false,
+      "vendor": "TP-LINK",
+      "ap_group": "F81A67B58A30",
+      "band": "2.4",
+      "channel": 11,
+      "center_mhz": 2462,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2452,
+          "hi_mhz": 2472
+        }
+      ],
+      "rssi_dbm": -75,
+      "quality": 50,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 5",
+      "phy_type": 8,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "NETGEAR44",
+      "ssid_hex": "4e4554474541523434",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "A0:40:A0:0E:E2:70",
+      "bssid_private": false,
+      "vendor": "NETGEAR",
+      "ap_group": "A040A00EE270",
+      "band": "2.4",
+      "channel": 11,
+      "center_mhz": 2462,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2452,
+          "hi_mhz": 2472
+        }
+      ],
+      "rssi_dbm": -78,
+      "quality": 44,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 4",
+      "phy_type": 7,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": null,
+      "wps_name": "Router",
+      "wps_manufacturer": "NETGEAR",
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "HUAWEI-B180",
+      "ssid_hex": "4855415745492d42313830",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "00:E0:FC:80:B1:80",
+      "bssid_private": false,
+      "vendor": "HUAWEI",
+      "ap_group": "00E0FC80B180",
+      "band": "2.4",
+      "channel": 11,
+      "center_mhz": 2462,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2452,
+          "hi_mhz": 2472
+        }
+      ],
+      "rssi_dbm": -79,
+      "quality": 42,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": true,
+        "pmf": "none"
+      },
+      "generation": "Wi-Fi 4",
+      "phy_type": 7,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": "Home Gateway",
+      "wps_manufacturer": "Huawei",
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Cat_Palace",
+      "ssid_hex": "4361745f50616c616365",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "64:09:80:8F:A2:F0",
+      "bssid_private": false,
+      "vendor": "Xiaomi Communications",
+      "ap_group": "6409808FA2F0",
+      "band": "2.4",
+      "channel": 11,
+      "center_mhz": 2462,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2452,
+          "hi_mhz": 2472
+        }
+      ],
+      "rssi_dbm": -84,
+      "quality": 32,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Cafe Free WiFi",
+      "ssid_hex": "4361666520467265652057694669",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "CC:2D:21:12:69:80",
+      "bssid_private": false,
+      "vendor": "Tenda Technology Co.,Ltd.Dongguan branch",
+      "ap_group": "CC2D21126980",
+      "band": "2.4",
+      "channel": 13,
+      "center_mhz": 2472,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 2462,
+          "hi_mhz": 2482
+        }
+      ],
+      "rssi_dbm": -79,
+      "quality": 42,
+      "security": {
+        "auth": "Open",
+        "transition": false,
+        "pmf": "none"
+      },
+      "generation": "Wi-Fi 4",
+      "phy_type": 7,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Xiaomi_F060_5G",
+      "ssid_hex": "5869616f6d695f463036305f3547",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "64:09:80:C5:F0:61",
+      "bssid_private": false,
+      "vendor": "Xiaomi Communications",
+      "ap_group": "640980C5F060",
+      "band": "5",
+      "channel": 36,
+      "center_mhz": 5180,
+      "width": "80",
+      "ranges": [
+        {
+          "lo_mhz": 5170,
+          "hi_mhz": 5250
+        }
+      ],
+      "rssi_dbm": -67,
+      "quality": 66,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Balcony_EXT",
+      "ssid_hex": "42616c636f6e795f455854",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "F8:1A:67:B5:8A:31",
+      "bssid_private": false,
+      "vendor": "TP-LINK",
+      "ap_group": "F81A67B58A30",
+      "band": "5",
+      "channel": 36,
+      "center_mhz": 5180,
+      "width": "80",
+      "ranges": [
+        {
+          "lo_mhz": 5170,
+          "hi_mhz": 5250
+        }
+      ],
+      "rssi_dbm": -77,
+      "quality": 46,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 5",
+      "phy_type": 8,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": null,
+      "ssid_hex": "000000000000",
+      "ssid_utf8": true,
+      "hidden": true,
+      "bssid": "24:5A:4C:E1:C1:60",
+      "bssid_private": false,
+      "vendor": "Ubiquiti",
+      "ap_group": "245A4CE1C160",
+      "band": "5",
+      "channel": 36,
+      "center_mhz": 5180,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 5170,
+          "hi_mhz": 5190
+        }
+      ],
+      "rssi_dbm": -82,
+      "quality": 36,
+      "security": {
+        "auth": "WPA2-Enterprise",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 5",
+      "phy_type": 8,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": null,
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "TP-Link_FC80_5G",
+      "ssid_hex": "54502d4c696e6b5f464338305f3547",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "C0:C9:E3:CB:FC:81",
+      "bssid_private": false,
+      "vendor": "TP-LINK",
+      "ap_group": "C0C9E3CBFC80",
+      "band": "5",
+      "channel": 40,
+      "center_mhz": 5200,
+      "width": "80",
+      "ranges": [
+        {
+          "lo_mhz": 5170,
+          "hi_mhz": 5250
+        }
+      ],
+      "rssi_dbm": -78,
+      "quality": 44,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 5",
+      "phy_type": 8,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": "Wireless Router",
+      "wps_manufacturer": "TP-Link",
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Kvartyra-42",
+      "ssid_hex": "4b766172747972612d3432",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "50:C7:BF:13:85:51",
+      "bssid_private": false,
+      "vendor": "TP-LINK",
+      "ap_group": "50C7BF138550",
+      "band": "5",
+      "channel": 44,
+      "center_mhz": 5220,
+      "width": "80",
+      "ranges": [
+        {
+          "lo_mhz": 5170,
+          "hi_mhz": 5250
+        }
+      ],
+      "rssi_dbm": -41,
+      "quality": 100,
+      "security": {
+        "auth": "WPA3-Personal",
+        "transition": true,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": "Wireless Router",
+      "wps_manufacturer": "TP-Link",
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": true,
+      "stale": false
+    },
+    {
+      "ssid": null,
+      "ssid_hex": "",
+      "ssid_utf8": true,
+      "hidden": true,
+      "bssid": "52:FF:20:FD:59:92",
+      "bssid_private": true,
+      "vendor": null,
+      "ap_group": "50FF20FD5990",
+      "band": "5",
+      "channel": 52,
+      "center_mhz": 5260,
+      "width": "80",
+      "ranges": [
+        {
+          "lo_mhz": 5250,
+          "hi_mhz": 5330
+        }
+      ],
+      "rssi_dbm": -63,
+      "quality": 74,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 4,
+        "utilization_pct": 37
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Keenetic-3063",
+      "ssid_hex": "4b65656e657469632d33303633",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "50:FF:20:FD:59:91",
+      "bssid_private": false,
+      "vendor": "Keenetic",
+      "ap_group": "50FF20FD5990",
+      "band": "5",
+      "channel": 52,
+      "center_mhz": 5260,
+      "width": "80",
+      "ranges": [
+        {
+          "lo_mhz": 5250,
+          "hi_mhz": 5330
+        }
+      ],
+      "rssi_dbm": -68,
+      "quality": 64,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 4,
+        "utilization_pct": 37
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Attic",
+      "ssid_hex": "4174746963",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "B8:D5:26:4D:CC:E1",
+      "bssid_private": false,
+      "vendor": "Zyxel Communications",
+      "ap_group": "B8D5264DCCE0",
+      "band": "5",
+      "channel": 60,
+      "center_mhz": 5300,
+      "width": "40",
+      "ranges": [
+        {
+          "lo_mhz": 5290,
+          "hi_mhz": 5330
+        }
+      ],
+      "rssi_dbm": -73,
+      "quality": 54,
+      "security": {
+        "auth": "WPA3-Personal",
+        "transition": true,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "ASUS_B0_5G",
+      "ssid_hex": "415355535f42305f3547",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "04:D9:F5:46:E0:B4",
+      "bssid_private": false,
+      "vendor": "ASUSTek COMPUTER",
+      "ap_group": "04D9F546E0B0",
+      "band": "5",
+      "channel": 100,
+      "center_mhz": 5500,
+      "width": "160",
+      "ranges": [
+        {
+          "lo_mhz": 5490,
+          "hi_mhz": 5650
+        }
+      ],
+      "rssi_dbm": -70,
+      "quality": 60,
+      "security": {
+        "auth": "WPA3-Personal",
+        "transition": false,
+        "pmf": "required"
+      },
+      "generation": "Wi-Fi 7",
+      "phy_type": 11,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 3,
+        "utilization_pct": 18
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 4,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Cat_Palace_5G",
+      "ssid_hex": "4361745f50616c6163655f3547",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "64:09:80:8F:A2:F1",
+      "bssid_private": false,
+      "vendor": "Xiaomi Communications",
+      "ap_group": "6409808FA2F0",
+      "band": "5",
+      "channel": 100,
+      "center_mhz": 5500,
+      "width": "80",
+      "ranges": [
+        {
+          "lo_mhz": 5490,
+          "hi_mhz": 5570
+        }
+      ],
+      "rssi_dbm": -87,
+      "quality": 26,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "NETGEAR44-5G",
+      "ssid_hex": "4e45544745415234342d3547",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "A0:40:A0:0E:E2:71",
+      "bssid_private": false,
+      "vendor": "NETGEAR",
+      "ap_group": "A040A00EE270",
+      "band": "5",
+      "channel": 116,
+      "center_mhz": 5580,
+      "width": "80",
+      "ranges": [
+        {
+          "lo_mhz": 5570,
+          "hi_mhz": 5650
+        }
+      ],
+      "rssi_dbm": -76,
+      "quality": 48,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 5",
+      "phy_type": 8,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": null,
+      "wps_name": "Router",
+      "wps_manufacturer": "NETGEAR",
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Kvartyra-17",
+      "ssid_hex": "4b766172747972612d3137",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "F4:E3:FB:6D:91:11",
+      "bssid_private": false,
+      "vendor": "HUAWEI",
+      "ap_group": "F4E3FB6D9110",
+      "band": "5",
+      "channel": 132,
+      "center_mhz": 5660,
+      "width": "80",
+      "ranges": [
+        {
+          "lo_mhz": 5650,
+          "hi_mhz": 5730
+        }
+      ],
+      "rssi_dbm": -83,
+      "quality": 34,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 4,
+        "utilization_pct": 60
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "AndroidAP_7030",
+      "ssid_hex": "416e64726f696441505f37303330",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "5A:34:B3:F2:2C:60",
+      "bssid_private": true,
+      "vendor": null,
+      "ap_group": "5834B3F22C60",
+      "band": "5",
+      "channel": 149,
+      "center_mhz": 5745,
+      "width": "80",
+      "ranges": [
+        {
+          "lo_mhz": 5735,
+          "hi_mhz": 5815
+        }
+      ],
+      "rssi_dbm": -62,
+      "quality": 76,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": null,
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "MikroTik-385D20",
+      "ssid_hex": "4d696b726f54696b2d333835443230",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "4C:5E:0C:38:5D:21",
+      "bssid_private": false,
+      "vendor": "Routerboard.com",
+      "ap_group": "4C5E0C385D20",
+      "band": "5",
+      "channel": 149,
+      "center_mhz": 5745,
+      "width": "80",
+      "ranges": [
+        {
+          "lo_mhz": 5735,
+          "hi_mhz": 5815
+        }
+      ],
+      "rssi_dbm": -70,
+      "quality": 60,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 5",
+      "phy_type": 8,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 21,
+        "utilization_pct": 8
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Office-5",
+      "ssid_hex": "4f66666963652d35",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "24:5A:4C:1B:3F:01",
+      "bssid_private": false,
+      "vendor": "Ubiquiti",
+      "ap_group": "245A4C1B3F00",
+      "band": "5",
+      "channel": 157,
+      "center_mhz": 5785,
+      "width": "80",
+      "ranges": [
+        {
+          "lo_mhz": 5735,
+          "hi_mhz": 5815
+        }
+      ],
+      "rssi_dbm": -77,
+      "quality": 46,
+      "security": {
+        "auth": "WPA2-Enterprise",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 0,
+        "utilization_pct": 48
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Office-5-Guest",
+      "ssid_hex": "4f66666963652d352d4775657374",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "26:5A:4C:1B:3F:01",
+      "bssid_private": true,
+      "vendor": null,
+      "ap_group": "245A4C1B3F00",
+      "band": "5",
+      "channel": 157,
+      "center_mhz": 5785,
+      "width": "80",
+      "ranges": [
+        {
+          "lo_mhz": 5735,
+          "hi_mhz": 5815
+        }
+      ],
+      "rssi_dbm": -77,
+      "quality": 46,
+      "security": {
+        "auth": "OWE",
+        "transition": false,
+        "pmf": "required"
+      },
+      "generation": "Wi-Fi 6",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 0,
+        "utilization_pct": 48
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "DIRECT-80-TV",
+      "ssid_hex": "4449524543542d38302d5456",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "A6:B0:58:95:89:80",
+      "bssid_private": true,
+      "vendor": null,
+      "ap_group": "A4B058958980",
+      "band": "5",
+      "channel": 161,
+      "center_mhz": 5805,
+      "width": "20",
+      "ranges": [
+        {
+          "lo_mhz": 5795,
+          "hi_mhz": 5815
+        }
+      ],
+      "rssi_dbm": -69,
+      "quality": 62,
+      "security": {
+        "auth": "WPA2-Personal",
+        "transition": false,
+        "pmf": "capable"
+      },
+      "generation": "Wi-Fi 5",
+      "phy_type": 8,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": null,
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Office-5",
+      "ssid_hex": "4f66666963652d35",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "24:5A:4C:1B:3F:02",
+      "bssid_private": false,
+      "vendor": "Ubiquiti",
+      "ap_group": "245A4C1B3F00",
+      "band": "6",
+      "channel": 5,
+      "center_mhz": 5975,
+      "width": "80",
+      "ranges": [
+        {
+          "lo_mhz": 5945,
+          "hi_mhz": 6025
+        }
+      ],
+      "rssi_dbm": -85,
+      "quality": 30,
+      "security": {
+        "auth": "WPA3-Enterprise",
+        "transition": false,
+        "pmf": "required"
+      },
+      "generation": "Wi-Fi 6E",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 0,
+        "utilization_pct": 48
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "ASUS_B0_6G",
+      "ssid_hex": "415355535f42305f3647",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "04:D9:F5:46:E0:B8",
+      "bssid_private": false,
+      "vendor": "ASUSTek COMPUTER",
+      "ap_group": "04D9F546E0B0",
+      "band": "6",
+      "channel": 37,
+      "center_mhz": 6135,
+      "width": "320",
+      "ranges": [
+        {
+          "lo_mhz": 5945,
+          "hi_mhz": 6265
+        }
+      ],
+      "rssi_dbm": -74,
+      "quality": 52,
+      "security": {
+        "auth": "WPA3-Personal",
+        "transition": false,
+        "pmf": "required"
+      },
+      "generation": "Wi-Fi 7",
+      "phy_type": 11,
+      "beacon_period": 100,
+      "bss_load": {
+        "stations": 3,
+        "utilization_pct": 18
+      },
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 4,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    },
+    {
+      "ssid": "Attic-6E",
+      "ssid_hex": "41747469632d3645",
+      "ssid_utf8": true,
+      "hidden": false,
+      "bssid": "B8:D5:26:4D:CC:E0",
+      "bssid_private": false,
+      "vendor": "Zyxel Communications",
+      "ap_group": "B8D5264DCCE0",
+      "band": "6",
+      "channel": 69,
+      "center_mhz": 6295,
+      "width": "160",
+      "ranges": [
+        {
+          "lo_mhz": 6265,
+          "hi_mhz": 6425
+        }
+      ],
+      "rssi_dbm": -75,
+      "quality": 50,
+      "security": {
+        "auth": "WPA3-Personal",
+        "transition": false,
+        "pmf": "required"
+      },
+      "generation": "Wi-Fi 6E",
+      "phy_type": 10,
+      "beacon_period": 100,
+      "bss_load": null,
+      "country": "UA",
+      "wps_name": null,
+      "wps_manufacturer": null,
+      "max_streams": 2,
+      "first_seen": 1796378401,
+      "last_seen": 1796378401,
+      "connected": false,
+      "stale": false
+    }
+  ]
+}

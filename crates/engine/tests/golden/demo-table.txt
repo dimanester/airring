@@ -1,0 +1,44 @@
+Demo Wi-Fi 6E adapter, 2026-12-04 10:00:01 UTC: 41 BSSIDs (2.4 GHz 21, 5 GHz 17, 6 GHz 3)
+   dBm  SSID               BSSID              vendor                    band  ch/width  security            generation
+   -63  ASUS_B0            04:D9:F5:46:E0:B0  ASUSTek COMPUTER          2.4   1/20      WPA3-Personal       Wi-Fi 7
+   -70  MikroTik-385D20    4C:5E:0C:38:5D:20  Routerboard.com           2.4   1/40      WPA2-Personal       Wi-Fi 4
+   -75  Office-5           24:5A:4C:1B:3F:00  Ubiquiti                  2.4   1/20      WPA2-Enterprise     Wi-Fi 6
+   -76  Office-5-Guest     26:5A:4C:1B:3F:00  Ubiquiti                  2.4   1/20      OWE                 Wi-Fi 6
+   -78  TP-Link_FC80       C0:C9:E3:CB:FC:80  TP-LINK                   2.4   1/20      WPA2-Personal       Wi-Fi 4
+   -81  dlink-8800         1C:7E:E5:6F:88:00  D-Link International      2.4   3/20      WEP                 Legacy
+   -81  Smart_Kettle_B0    24:0A:C4:A9:BB:B0  Espressif                 2.4   4/20      WPA2-Personal       Wi-Fi 4
+   -87  Floor_5            A0:40:A0:DF:6D:50  NETGEAR                   2.4   4/20      WPA2-Personal       Wi-Fi 4
+   -41  Kvartyra-42-Guest  52:C7:BF:13:85:50  TP-LINK                   2.4   6/20      WPA2-Personal       Wi-Fi 6
+   -43  Kvartyra-42        50:C7:BF:13:85:50  TP-LINK                   2.4   6/20      WPA2/WPA3-Personal  Wi-Fi 6
+   -64  Keenetic-3063      50:FF:20:FD:59:90  Keenetic                  2.4   6/20      WPA2-Personal       Wi-Fi 6
+   -75  DIRECT-00-Printer  3C:D9:2B:9C:13:00  Hewlett Packard           2.4   6/20      WPA2-Personal       Wi-Fi 4
+   -79  Kvartyra-17        F4:E3:FB:6D:91:10  HUAWEI                    2.4   6/20      WPA2-Personal       Wi-Fi 6
+   -83  ‹hidden›           CC:2D:21:9B:30:10  Tenda Technology Co.,Lt…  2.4   6/20      WPA2-Personal       Wi-Fi 4
+   -80  Room404            2C:FD:A1:A6:78:60  ASUSTek COMPUTER          2.4   7/40      WPA2-Personal       Wi-Fi 4
+   -65  Xiaomi_F060        64:09:80:C5:F0:60  Xiaomi Communications     2.4   11/20     WPA2-Personal       Wi-Fi 6
+   -75  Balcony_EXT        F8:1A:67:B5:8A:30  TP-LINK                   2.4   11/20     WPA2-Personal       Wi-Fi 5
+   -78  NETGEAR44          A0:40:A0:0E:E2:70  NETGEAR                   2.4   11/20     WPA2-Personal       Wi-Fi 4
+   -79  HUAWEI-B180        00:E0:FC:80:B1:80  HUAWEI                    2.4   11/20     WPA/WPA2-Personal   Wi-Fi 4
+   -84  Cat_Palace         64:09:80:8F:A2:F0  Xiaomi Communications     2.4   11/20     WPA2-Personal       Wi-Fi 6
+   -79  Cafe Free WiFi     CC:2D:21:12:69:80  Tenda Technology Co.,Lt…  2.4   13/20     Open                Wi-Fi 4
+   -67  Xiaomi_F060_5G     64:09:80:C5:F0:61  Xiaomi Communications     5     36/80     WPA2-Personal       Wi-Fi 6
+   -77  Balcony_EXT        F8:1A:67:B5:8A:31  TP-LINK                   5     36/80     WPA2-Personal       Wi-Fi 5
+   -82  ‹hidden›           24:5A:4C:E1:C1:60  Ubiquiti                  5     36/20     WPA2-Enterprise     Wi-Fi 5
+   -78  TP-Link_FC80_5G    C0:C9:E3:CB:FC:81  TP-LINK                   5     40/80     WPA2-Personal       Wi-Fi 5
+*  -41  Kvartyra-42        50:C7:BF:13:85:51  TP-LINK                   5     44/80     WPA2/WPA3-Personal  Wi-Fi 6
+   -63  ‹hidden›           52:FF:20:FD:59:92  Keenetic                  5     52/80     WPA2-Personal       Wi-Fi 6
+   -68  Keenetic-3063      50:FF:20:FD:59:91  Keenetic                  5     52/80     WPA2-Personal       Wi-Fi 6
+   -73  Attic              B8:D5:26:4D:CC:E1  Zyxel Communications      5     60/40     WPA2/WPA3-Personal  Wi-Fi 6
+   -70  ASUS_B0_5G         04:D9:F5:46:E0:B4  ASUSTek COMPUTER          5     100/160   WPA3-Personal       Wi-Fi 7
+   -87  Cat_Palace_5G      64:09:80:8F:A2:F1  Xiaomi Communications     5     100/80    WPA2-Personal       Wi-Fi 6
+   -76  NETGEAR44-5G       A0:40:A0:0E:E2:71  NETGEAR                   5     116/80    WPA2-Personal       Wi-Fi 5
+   -83  Kvartyra-17        F4:E3:FB:6D:91:11  HUAWEI                    5     132/80    WPA2-Personal       Wi-Fi 6
+   -62  AndroidAP_7030     5A:34:B3:F2:2C:60  private                   5     149/80    WPA2-Personal       Wi-Fi 6
+   -70  MikroTik-385D20    4C:5E:0C:38:5D:21  Routerboard.com           5     149/80    WPA2-Personal       Wi-Fi 5
+   -77  Office-5           24:5A:4C:1B:3F:01  Ubiquiti                  5     157/80    WPA2-Enterprise     Wi-Fi 6
+   -77  Office-5-Guest     26:5A:4C:1B:3F:01  Ubiquiti                  5     157/80    OWE                 Wi-Fi 6
+   -69  DIRECT-80-TV       A6:B0:58:95:89:80  private                   5     161/20    WPA2-Personal       Wi-Fi 5
+   -85  Office-5           24:5A:4C:1B:3F:02  Ubiquiti                  6     5/80      WPA3-Enterprise     Wi-Fi 6E
+   -74  ASUS_B0_6G         04:D9:F5:46:E0:B8  ASUSTek COMPUTER          6     37/320    WPA3-Personal       Wi-Fi 7
+   -75  Attic-6E           B8:D5:26:4D:CC:E0  Zyxel Communications      6     69/160    WPA3-Personal       Wi-Fi 6E
+* connected

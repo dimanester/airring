@@ -1,0 +1,28 @@
+Demo Wi-Fi 6E adapter, 2026-12-04 10:00:01 UTC: 41 BSSIDs (2.4 GHz 21, 5 GHz 17, 6 GHz 3)
+
+2.4 GHz
+#  channel  width   center  score  flags          reason
+1  13       20 MHz  13      0.56   1/5/9/13 plan  6 networks overlap, 1 of them strong
+2  9        20 MHz  9       0.71   1/5/9/13 plan  10 networks overlap, 2 of them strong
+3  11       20 MHz  11      0.97                  6 networks overlap, 1 of them strong
+4  5        20 MHz  5       1.88   1/5/9/13 plan  9 networks overlap, 2 of them strong
+5  6        20 MHz  6       2.21                  9 networks overlap, 2 of them strong
+
+5 GHz (connected on channel 44)
+#   channel  width   center  score  flags    reason
+1   140      40 MHz  142     0.06   DFS      only 1 weak network overlaps
+2   136      20 MHz  136     0.06   DFS      only 1 weak network overlaps
+3   140      20 MHz  140     0.06   DFS      only 1 weak network overlaps
+4   144      20 MHz  144     0.06   DFS      only 1 weak network overlaps
+5   108      40 MHz  110     0.33   DFS      2 networks overlap, 1 of them strong
+26  36       80 MHz  42      0.72   current  4 networks overlap, 1 of them strong
+
+6 GHz
+#  channel  width   center  score  flags  reason
+1  97       80 MHz  103     0.00          no network heard here
+2  113      80 MHz  119     0.00          no network heard here
+3  129      80 MHz  135     0.00          no network heard here
+4  145      80 MHz  151     0.00          no network heard here
+5  161      80 MHz  167     0.00          no network heard here
+
+Lower score is better: the sum of the overlapping networks weighted by their signal.

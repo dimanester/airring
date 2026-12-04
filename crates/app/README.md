@@ -1,0 +1,414 @@
+# airring (GUI)
+
+The AirRing window: the Wi-Fi airspace as a ring of channels (the angle is
+the frequency: 2.4 GHz, 5 GHz and, when relevant, 6 GHz sectors) next to an
+access point table, with a signal history graph under them, a toolbar, a
+left panel and a status bar. Built on eframe/egui 0.37 (wgpu on Direct3D 12,
+4× MSAA) with RingScan's Windows 11 look (Segoe UI Variable, Segoe Fluent
+Icons, light/dark following the system), Ukrainian and English. The data
+comes from `airring-engine`'s scan loop (Windows' WLAN API, or the
+simulator with `--demo`), OS integration from `airring-win`. The design is
+SPEC.md §1.4.
+
+The window only reads what the adapter hears: it never connects,
+disconnects, changes profiles or settings, and it opens no sockets.
+
+## Command line
+
+```text
+airring.exe                     the window (watches the airspace from the start)
+airring.exe --cli ...           headless scan (airring-engine's CLI; --cli --help)
+airring.exe --demo[=STATE]      the simulated demo airspace (no Wi-Fi calls at all);
+                                STATE: consent-denied | no-adapter | gone
+airring.exe --demo --script "CMDS"   UI test harness (below); --script-file FILE
+airring.exe --live --script-file FILE  the harness on the real adapter (development)
+```
+
+Scripts need `--demo`, so a scripted run never touches the real adapter,
+unless `--live` asks for exactly that (and then `--demo` is refused).
+A `--live` run uses the real scan loop with the same sandbox (throwaway
+settings, no clipboard, links only recorded); its `log` dump leaves out
+everything that names the airspace: BSSIDs (`order` becomes a count,
+`selected`/`hovered`/`connected` keep band, channel and level only), the
+per-access-point probes, copied text, the label being edited and the
+window title (the connected network's name), all as `"<redacted>"`.
+`shot` still works there; such screenshots show real names and stay out
+of the repository (`shots/live/`, git-ignored).
+`--cli` runs before any window exists; `console.rs` attaches to the parent
+console (or creates one) unless the output is redirected. A panic leaves a
+short note in `%TEMP%\airring-crash.txt` (version, thread, place, message;
+local only) before the release build aborts.
+
+## Using it
+
+| Input | Action |
+|---|---|
+| click an arc on the ring / a row | select (the other side follows; the table scrolls to the row) |
+| click on empty ring | clear the selection |
+| double click on an arc, Enter | pin to / unpin from the history graph |
+| right click on an arc / a row | the access point menu (below) |
+| ↑ / ↓ | move the selection in the table's order |
+| Ctrl+C | copy the BSSID of the hovered or selected access point |
+| F5 | Scan now |
+| Space | Pause / Resume |
+| Ctrl+F | the search box (Esc in it clears it) |
+| Esc | clear the selection |
+
+The access point menu (one menu for the ring and the table, RingScan's
+`item()` helper, `actions::ap_menu`): Copy › Network name / BSSID / Row ·
+Pin to history (disabled when 8 are pinned) or Unpin · Set label… · Hide.
+While a dialog is open (label, confirmation, Support, About) none of the
+shortcuts act on what is behind it.
+
+**Toolbar**: left panel toggle; the interface chip (adapter description; a
+picker when there are two or more adapters, `Action::SetInterface`);
+Pause / Resume; Scan now; the interval (2 / 5 / 10 / 30 s); the band chips
+All / 2.4 / 5 / 6 (6 only when the 6 GHz sector shows); on the right the
+search box (name, BSSID with or without separators, vendor, band, channel
+number, security, standard, the user's labels), the color mode (Network |
+Security | Generation), Export (CSV or JSON of the table as shown through
+`core::export`, the `rfd` save dialog on a thread; scripts write to
+`%TEMP%\airring-dev`), the settings popup and the table toggle. What
+fits is measured each frame (`toolbar_fit`): Pause and Export drop their
+labels first (at 1360 pt with the 6 GHz chip and a long adapter name they
+are icons), then the interval chips go (the settings popup keeps the
+choice), the color modes become a menu, and the adapter chip narrows to
+its icon.
+
+**Settings popup** (gear): language, theme; scanning: interval, start
+paused, how long unheard access points stay (30 s / 1 / 2 / 5 min), show
+access points the last scan did not hear; view: history window (1 / 5 / 15
+/ 30 min), the 6 GHz sector (Automatic: when the adapter may support 6 GHz
+or a 6 GHz access point is heard / Always / Never), group by network name;
+labels and pins: show hidden access points again, forget labels and pins…
+(confirmed); Support, About (version, OUI data date with the IEEE
+attribution, licenses, the project link) and the version. The popup takes
+its content's measured height and scrolls only when the window is lower.
+
+**Left panel** (248 pt, resizable 220–360, can be hidden): the Wi-Fi adapter
+card (description, state, "6 GHz: possible" / "no 6 GHz"), the connected
+network card (SSID, dBm with a bar, band · channel · width, ↓/↑ rates,
+security, standard; "Not connected to Wi-Fi" otherwise), the access points
+per band, the legend of the color mode (the 8 most frequent names and
+"hidden network", or the security classes, or the generations, with
+counts), the **channel advice card** (toggleable) and a small "♥ Support"
+link at the bottom. Everything above the link scrolls and fades out at a
+cut edge.
+
+**Access point table** (640 pt by default, resizable, can be hidden):
+virtualized (`show_rows`, 26 pt rows), columns Marker (connected / pinned
+markers and the color swatch) · Network (‹hidden› muted, the user's label)
+· BSSID · Vendor (short name or "randomized") · Band · Channel · Width ("?"
+when unknown) · Signal (dBm and a bar) · Security · Generation · Load (BSS
+load %, hidden by default) · Last seen. A click on a header sorts (again:
+reverses); the header's context menu shows and hides columns and switches
+"group by network name" (all persisted). Groups are collapsible lines
+("Name · 3 access points"). Stale rows are dimmed. On a narrow panel the
+less important columns step aside for that frame (the sort column last;
+the header menu marks them "no room"); turning a column on widens the panel once so it shows
+(up to 55 % of the window; a drag may go to 70 %, the ring keeps 300 pt).
+
+**Signal history** (bottom, under the ring and the table; 180 pt,
+resizable 120–420, toggleable): dBm over the history window for the
+connected access point and the pinned ones; header with the window choice
+and a close button.
+
+**Status bar** (30 pt): state ("Scanned 5 s ago", "Paused", "Waiting for the
+first scan…", "No location access", ...), "(from the cache)" when Windows
+did not finish the scan in time, "Showing 3 of 39" while a search or band
+chip filters, "23 networks · 41 access points · 2 hidden" (shortened before
+it would run under the buttons), the notes of the scan loop (a warning
+button with a popup) and the toggles of the left panel, the advice card,
+the history and the table.
+
+**Status screens**, in place of the ring, the table and the graph:
+
+* *location consent* (Windows 11 24H2 and later give the Wi-Fi list only
+  with location permission): what AirRing reads and why Windows asks, the
+  two switches to turn on, "Open location settings"
+  (`airring_win::wlan::open_location_settings` on the shell thread), "Try
+  again", "AirRing sends nothing anywhere" and a "Why does Windows ask?"
+  link (learn.microsoft.com, allowlisted);
+* *no Wi-Fi adapter* and *the adapter is gone* (turned off, unplugged,
+  airplane mode), each with "Try again".
+
+Before the first snapshot the ring's center says "Nothing heard yet" and
+the table "Nothing heard yet".
+
+## The scan loop
+
+`app/monitor.rs`. The loop starts with the window (paused at once when
+"Start paused" is on) on `WinBackend`, or on
+`SimBackend::demo_realtime(1)` with `--demo` (with a second, disconnected
+demo adapter; `=consent-denied`, `=no-adapter` and `=gone` (the adapter
+disappears after 4 s) switch the simulator's states). The first snapshot
+arrives after the simulator's 1.5 s scan. A forwarding thread moves the
+engine's events into the app's channel and calls `request_repaint`, so an
+idle window draws a frame per event and otherwise only the status bar's
+once-a-second tick. The settings follow at the end of each frame: the
+interval (`MonitorHandle::set_interval`), the interface, the stale age (the
+engine keeps entries for 5 min; the view drops the older ones, so the
+setting needs no restart). "Try again" asks the loop for a scan at once; in
+the demo it also clears the simulated trouble. Windows' own loop retries
+on its own as well (consent every round, no adapter every 10 s).
+
+`model::AirView` applies the events: `Started` (interfaces, active),
+`Snapshot` (rows rebuilt from the merged set, the core `History` fed with
+the fresh entries, 30 min kept), notes (8 at most, distinct), the consent,
+no adapter and gone states (gone stays when "no adapter" follows it),
+pause. The view's serial changes with everything drawn, and keys the
+filter, sort and grouping caches of the app and the ring's cache.
+
+Pins (8 at most), labels (256 at most, 40 characters) and hidden access
+points (256) live in the settings (`%APPDATA%\AirRing\data\app.ron` through
+eframe's storage; scripted runs use `%TEMP%\airring-dev\script-state.ron`,
+wiped at start unless `AIRRING_KEEP_STATE` is set).
+
+## M3 contracts
+
+The ring, the history graph and the advice card are M2 placeholders behind
+contracts that M3 keeps; the app talks to them only through these types.
+
+### Ring (`ring/mod.rs`, app side `app/ring_view.rs`)
+
+```rust
+pub fn show(ui: &mut Ui, state: &mut RingState, inp: RingInput<'_>) -> RingOutput
+```
+
+* `RingState` (kept by the app): the arcs and the hit index, rebuilt when
+  the view's serial, the filter serial, the color mode, the band chip, the
+  theme or the 6 GHz sector change; the RSSI each arc was drawn at (for
+  the 0.25 s ease); `stats()` for the harness log.
+* `RingInput`: `view: &AirView` (rows and `view.bss()`, `serial()`,
+  `find(bssid)`, `connected()`), `pal`, `tr`, `color_mode`, `band` (the
+  chip: other bands are not drawn), `six` (draw the 6 GHz sector),
+  `selected`, `hovered_from_table` (the table's or the graph's hover),
+  `matches: Option<&[bool]>` (which rows match the search, aligned with
+  `view.rows()`; the others are dimmed; `None` = no search), `hidden` (not
+  drawn), `show_stale`, `matches_serial` (changes with the three), `label`
+  and `age` (tooltip), `animate`, `popup_was_open` (the click that closes
+  a menu must not also select).
+* `RingOutput`: `rect`, `hovered` (the table and the graph highlight it),
+  `clicked: Option<RingHit>` (`Ap(bssid)`, `Center`, `Empty`),
+  `double_clicked`, `context` (a secondary click on an arc: the app fixes
+  the menu target and attaches the shared menu to `response`), `response`,
+  `probes: Option<RingProbes>` (`point("center")`, `point("ap:<BSSID>")`).
+* The ring never changes app state and never starts anything.
+
+The placeholder: band sectors clockwise from 12 o'clock with 5° gaps (25 /
+45 / 30 % of the circle with 6 GHz, 35 / 65 % without), each mapping its
+band edges linearly (`sectors`, `angle_of`, `freq_at`, `polar`); level
+circles every 10 dB, channel numbers inside, the DFS range (5250–5730 MHz)
+tinted, band names outside. Every access point is an annular sector over
+each occupied range (`Bss::ranges`) from the inner track to a radius given
+by its RSSI (−95 dBm at the track, −30 dBm at the edge), translucent fill
+and a solid outline in the color mode's color; strong ones are drawn first
+(weak ones stay on top), the connected one last with a thick outline;
+stale ones fade; a selection or hover dims the others. Hit test: pointer
+→ (radius, angle) → frequency → a 5 MHz bucket → the smallest arc there
+that holds the point. The center disc: connected SSID, dBm (signal color),
+band · channel · width and "Better: channel N" when the advice has a better
+channel in that band. A small ring (outer radius under 130 pt, the
+smallest window) leaves out the channel numbers and gives the disc their
+room; the disc drops the lines that do not fit (the level stays), and
+channel numbers closer than 22 pt to the previous one are skipped. The
+tooltip lists every field (BSSID and vendor,
+band, channel, width, center frequency, signal and quality, security,
+standard, BSS load and clients, streams, country, WPS name, last heard).
+M3 replaces the internals (hills with sloped flanks, compressed 5 GHz
+gaps, scan pulse) and may add an app-clock field for animations.
+
+### History (`history_view.rs`, app side `app/history.rs`)
+
+```rust
+pub fn show(ui: &mut Ui, inp: &HistoryInput<'_>) -> HistoryOutput
+```
+
+* `HistoryInput`: `history: &History` (core; engine-clock samples),
+  `series: &[Series]` (`bssid`, `name`, `color`, `connected`; the app passes
+  the connected access point first, then the pins, each a distinct
+  palette hue), `now_ms` (the latest snapshot's engine time: the right
+  edge), `window_ms` (the setting), `gap_ms` (samples further apart break
+  the line: three intervals + 2 s), `selected`, `hovered`, `pal`, `tr`.
+* `HistoryOutput`: `rect`, `hovered` (a line within 6 pt or a legend
+  entry; the ring and the table highlight it), `clicked` (the app selects
+  it).
+
+The placeholder: a −95…−30 dBm axis with grid lines every 10 dB, a time
+axis ending at 0 (now), one polyline per series (thicker for the connected
+one and for the focused one, the others dimmed while one is focused), the
+legend under the plot with each series' last level, and a hint when
+nothing is pinned.
+
+### Advice (`advice_view.rs`)
+
+```rust
+pub fn show(ui: &mut Ui, inp: &AdviceInput<'_>) -> AdviceOutput
+```
+
+* `AdviceInput`: `advice: Option<&Advice>` (the latest snapshot's, computed
+  by the engine over the fresh entries with the own network excluded),
+  `band` (the chip: only that band's block), `six`, `pal`, `tr`.
+* `AdviceOutput`: `hovered: Option<(Band, FreqRange)>` (the candidate under
+  the pointer; M3's ring may highlight it).
+
+The placeholder: per band (2.4, 5, and 6 GHz when present) the three best
+candidates: "Channel N", the width, "yours" on the channel the connected
+access point uses, a "DFS" tag (with a tooltip), a score bar relative to
+the worst of the three (0 = nothing heard) and the reason in words
+(`Tr::reason`: "nothing heard here", "only 2 weak APs", "3 overlapping, 1
+strong", "channel 62% busy").
+
+### Layout
+
+Ring in the center, table on the right, history at the bottom under both
+(collapsible through its close button and the status bar toggle), and the
+**advice as a card in the left panel**, toggleable (`settings.advice_panel`,
+the status bar's lightbulb, `panel advice on|off`): it reads next to the
+connected network card it is about, and keeps the ring's area free.
+
+## Test harness
+
+`--demo --script "cmd; cmd; ..."` (or `--script-file`) drives the real app
+through egui's input pipeline, as in RingScan: OS input is dropped,
+scripted pointer and keyboard events are injected in `raw_input_hook`,
+screenshots go through `Context::request_screenshot` (the app's own frame,
+never the desktop) and are saved as PNG. Coordinates are egui points.
+Scripted runs are sandboxed: throwaway settings, copies go to the log
+instead of the clipboard, links and the Settings page are only recorded.
+
+| Command | Effect |
+|---|---|
+| `wait <sec>` / `wait-snapshot [n] [timeout]` | let frames run / until `n` snapshots in total were applied |
+| `size <w> <h>` | resize the window |
+| `move`, `click`, `dblclick` with `x y` or `@probe` (`click` takes `left`, `right` or `middle`); `scroll dy` | pointer |
+| `key <Name> [ctrl] [shift] [alt]`, `type <text>` | keyboard |
+| `shot <file.png>` | screenshot (the script waits until it is written) |
+| `lang uk\|en\|auto`, `theme light\|dark\|system`, `color ssid\|security\|generation` | settings |
+| `band all\|2.4\|5\|6`, `filter <text>` | band chips, search box |
+| `select <BSSID>\|<n>\|none` | selection (`n`: row in the table's order) |
+| `pause [on\|off]`, `scan` | Pause / Resume, Scan now |
+| `pin`, `unpin`, `hide` with `<BSSID>\|<n>`; `label <BSSID>\|<n> [text]`; `unhide-all` | pins, labels, hidden |
+| `export <file.csv\|.json>` | export without the dialog (a bare name goes to `%TEMP%\airring-dev`) |
+| `panel left\|table\|history\|advice on\|off` | panels |
+| `set interval\|history\|stale\|show-stale\|six\|group\|pause-on-start\|column\|sort …` | more settings (`column <key> on\|off`, `sort <key> [asc\|desc]`) |
+| `sim normal\|consent-denied\|no-adapter\|gone` | restart the simulator in that state |
+| `log <file.json>` | state dump (below) |
+| `idle <sec>` | the harness stops driving frames; the log's `idle` has the frames drawn meanwhile, the CPU time and egui's repaint causes |
+| `quit` | close (scripts also stop after 600 s) |
+
+Probes: `@ap:<BSSID>`, `@ap:<n>` (an arc on the ring; `n` = row in the
+table's order), `@center`, `@row:<BSSID>`, `@row:<n>` (a visible table
+line) and `@btn:<name>`:
+
+* toolbar: `panel-left`, `iface` (its picker: `iface-<i>`), `pause`,
+  `scan`, `interval-<i>`, `band-<i>`, `search`, `search-clear`,
+  `colors-<i>`, `export` (`export-csv`, `export-json`), `settings`,
+  `panel-right`;
+* the settings popup: `lang-auto|uk|en`, `theme-system|light|dark`,
+  `set-interval-<s>`, `set-pause-on-start`, `set-stale-<s>`,
+  `set-show-stale`, `set-history-<min>`, `set-six-auto|always|never`,
+  `set-group`, `unhide-all`, `clear-labels`, `settings-support`, `about`;
+* left panel: `support`, `advice-<band>-<i>`; status bar: `notes`,
+  `toggle-left`, `toggle-table`, `toggle-history`, `toggle-advice`;
+  history: `history` (the graph), `history-close`, `history-window-<i>`,
+  `history:<BSSID>` (legend entries);
+* table: `col-<column key>` (headers), `col-menu-group`,
+  `col-menu-<column key>` (the header menu), `group-<line>`;
+* the access point menu (while open): `menu-copy` (`menu-copy-ssid`,
+  `menu-copy-bssid`, `menu-copy-row`), `menu-pin` / `menu-unpin`,
+  `menu-label`, `menu-hide`;
+* status screens: `open-location`, `retry`, `consent-learn`;
+* dialogs: `ok` / `cancel` (confirmation), `label-save`, `label-cancel`,
+  `label-text`, `about-close`, `about-link`, and in the Support dialog
+  `jar`, `copy-usdt`, `copy-btc`, `donate-page`, `close`.
+
+Menus and popups record theirs through `harness::probe`, so a probe exists
+only while its menu is open. A probe resolves against the last frame's
+layout; a modal's first frame is a sizing pass, so wait a frame or two
+after opening one before aiming at its buttons.
+
+The log has the demo state, `live`, the monitor (running, status, paused,
+snapshots, seq, from the cache, interfaces, notes, serial), the counts
+(rows, visible, networks, access points, stale, hidden, per band), the
+history size, the advice (best channel and reason per band), the table
+order (BSSIDs), the selected, hovered and connected access point, the
+filter, the settings, the probes, frame times, the `idle` window, window,
+ring stats and rect, font, toasts, the "clipboard", the last export,
+whether the link / Settings page were "opened", the dialogs and the
+harness errors.
+
+### Taking screenshots
+
+1. Find the Windows temp folder (`cmd.exe /c echo %TEMP%`) and create
+   `%TEMP%\airring-dev\shots`.
+2. Write a script there; every path in it (`shot`, `log`, `export`) must be
+   an **absolute Windows path**. End it with `quit`.
+3. Run it from WSL with `--demo`:
+
+   ```bash
+   AIRRING_WIN_FIXED=1 cargo run --release --target x86_64-pc-windows-gnu -p airring -- \
+     --demo --script-file 'C:\Users\<you>\AppData\Local\Temp\airring-dev\shots\m2.txt'
+   ```
+
+4. Copy the PNGs to the repo's git-ignored `shots/` and look at them;
+   check the `log` dump for `errors` and `toasts`.
+
+```text
+size 1360 840
+theme light
+lang en
+wait-snapshot 2 20
+move 700 830
+wait 1
+shot C:\Users\<you>\AppData\Local\Temp\airring-dev\shots\m2\01-main-en-light.png
+click right @ap:0
+move @btn:menu-copy
+wait 0.6
+shot C:\Users\<you>\AppData\Local\Temp\airring-dev\shots\m2\04-context-menu.png
+key Escape
+key Escape
+sim consent-denied
+wait 2.5
+shot C:\Users\<you>\AppData\Local\Temp\airring-dev\shots\m2\07-consent.png
+log C:\Users\<you>\AppData\Local\Temp\airring-dev\shots\m2\a.json
+quit
+```
+
+### Live check (M2 gate)
+
+On the measurement PC (one adapter, not connected, consent granted),
+`--live` with `wait-snapshot 2 30; log; idle 5; log; pause on; idle 5;
+log; quit` (about 17 s): 3 snapshots, none from the cache, no notes; 7
+networks / 7 access points (5 on 2.4 GHz, 2 on 5 GHz), the same count and
+channel set as `airring-cli --json` and `netsh wlan show networks
+mode=bssid`; frame CPU p50 0.35 ms, p95 0.58 ms; while running, 26 frames
+and 62 ms of CPU in 5 s (one snapshot and its 0.25 s ease, the status
+bar's seconds tick); paused, 1 frame and 0 ms in 5 s. No errors, no
+toasts.
+
+## Architecture
+
+| Module | Role |
+|---|---|
+| `main.rs` | arguments, `--cli` routing, panic note, window options |
+| `app/` | state and frame loop (`mod.rs`), the scan loop (`monitor.rs`), actions (`apply.rs`), ring and history glue, harness glue, headless frame tests |
+| `model.rs` | `AirView`: the airspace from the engine's events; filter, sort, grouping, counts |
+| `ring/` | the channel ring (placeholder behind the M3 contract) |
+| `ap_table.rs` | the access point table |
+| `history_view.rs`, `advice_view.rs` | the graph and the advice card (placeholders behind contracts) |
+| `panels.rs` | toolbar, settings popup, left panel, status bar, status screens, About |
+| `actions.rs` | `Action` and the shared access point menu |
+| `dialogs.rs` | confirmation, label dialog, toasts |
+| `support.rs` | the Support dialog (Monobank jar, USDT TRC-20, BTC, QR codes) |
+| `settings.rs` | persisted settings, versioned `migrate` / `sanitize` |
+| `i18n.rs` | every string in English and Ukrainian (`Strings`), plurals and number formats (`Tr`) |
+| `colors.rs` | OKLCH, the 16-hue SSID palette (FNV-1a of the raw SSID), band, security and generation colors |
+| `theme.rs`, `widgets.rs` | the Windows 11 look and small widgets |
+| `harness.rs` | the script parser and input injection |
+| `platform.rs` | links (https allowlist), the location settings page, the save dialog, local time, the shell thread |
+| `console.rs`, `icon_art.rs` | the `--cli` console, the app icon |
+
+`jobs.rs` of LanRing (a background query slot) has no counterpart: the
+scan loop's events arrive through `app/monitor.rs`, and the save dialog
+uses a one-shot channel.

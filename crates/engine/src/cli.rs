@@ -32,7 +32,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
-use airring_core::advice::{BandAdvice, Candidate, Reason};
+use airring_core::advice::{BandAdvice, Candidate, Reason, Verdict};
 use airring_core::bss::{ApGroupId, Bss};
 use airring_core::export::{
     self, Clock, ExportMeta, auth_label, band_label, generation_label, width_label,
@@ -896,6 +896,43 @@ pub fn reason_text(r: &Reason) -> String {
     }
 }
 
+/// The verdict for the own network in English (`None` when there is
+/// nothing to say: not connected).
+pub fn verdict_text(v: &Verdict, own: Option<&BandAdvice>) -> Option<String> {
+    let own_channel = own.and_then(|b| b.current);
+    match *v {
+        Verdict::Fine => Some(match own_channel {
+            Some(c) => format!("Your channel {c} is fine: no listed channel is clearly quieter."),
+            None => "Your channel is fine.".into(),
+        }),
+        Verdict::Better { channel, width, .. } => {
+            let caveat = own
+                .and_then(|b| {
+                    b.candidates
+                        .iter()
+                        .find(|c| c.channel == channel && c.width == width)
+                })
+                .map(|c| {
+                    let mut v = Vec::new();
+                    if c.dfs {
+                        v.push(" (DFS: radar detection may move the router off it)");
+                    }
+                    if c.limited_clients {
+                        v.push(" (some devices set to US rules cannot use it)");
+                    }
+                    v.concat()
+                })
+                .unwrap_or_default();
+            Some(format!(
+                "Channel {channel} ({} MHz) would be quieter{caveat}: switch it in the router's Wi-Fi settings.",
+                width_label(width)
+            ))
+        }
+        Verdict::Unknown => Some("Connected, but the own network is not in the list.".into()),
+        Verdict::NotConnected => None,
+    }
+}
+
 /// The candidates shown for a band: the top ones (every one with
 /// `--all`), plus the current channel if it is further down.
 fn shown(r: &Report<'_>, b: &BandAdvice) -> Vec<(usize, Candidate)> {
@@ -924,6 +961,11 @@ fn score(c: &Candidate) -> f64 {
 
 fn advice_table(r: &Report<'_>, s: &Snapshot) -> String {
     let mut t = String::new();
+    if let Some(v) = verdict_text(&s.advice.verdict, s.advice.own_band()) {
+        t.push('\n');
+        t.push_str(&v);
+        t.push('\n');
+    }
     for b in bands(r, s) {
         t.push('\n');
         t.push_str(b.band.label());
@@ -951,6 +993,12 @@ fn advice_table(r: &Report<'_>, s: &Snapshot) -> String {
             if c.alt_plan {
                 flags.push("1/5/9/13 plan");
             }
+            if c.limited_clients {
+                flags.push("limited clients");
+            }
+            if c.psc {
+                flags.push("PSC");
+            }
             rows.push([
                 (i + 1).to_string(),
                 c.channel.to_string(),
@@ -964,7 +1012,8 @@ fn advice_table(r: &Report<'_>, s: &Snapshot) -> String {
         t.push_str(&table(&rows));
     }
     t.push_str(
-        "\nLower score is better: the sum of the overlapping networks weighted by their signal.\n",
+        "\nLower score is better: the sum of the overlapping networks weighted by their signal.\n\
+         An estimate from what this adapter hears; the router may hear other networks.\n",
     );
     t
 }
@@ -981,6 +1030,8 @@ struct CandidateJson {
     strong: u16,
     dfs: bool,
     alt_plan: bool,
+    limited_clients: bool,
+    psc: bool,
     current: bool,
     reason: Reason,
     reason_text: String,
@@ -990,7 +1041,11 @@ struct CandidateJson {
 #[derive(Serialize)]
 struct BandJson {
     band: &'static str,
+    /// The width ranked first.
+    width: &'static str,
     current: Option<u16>,
+    /// The own network's score as it is.
+    current_score: Option<f64>,
     alt_plan: bool,
     candidates: Vec<CandidateJson>,
 }
@@ -1003,6 +1058,8 @@ struct AdviceDoc {
     exported: i64,
     interface: String,
     notes: Vec<String>,
+    verdict: Verdict,
+    verdict_text: Option<String>,
     advice: Vec<BandJson>,
 }
 
@@ -1012,7 +1069,9 @@ fn advice_json(r: &Report<'_>, s: &Snapshot) -> AdviceDoc {
         .into_iter()
         .map(|b| BandJson {
             band: band_label(b.band),
+            width: width_label(b.width),
             current: b.current,
+            current_score: b.own.as_ref().map(score),
             alt_plan: b.alt_plan,
             candidates: shown(r, b)
                 .into_iter()
@@ -1026,6 +1085,8 @@ fn advice_json(r: &Report<'_>, s: &Snapshot) -> AdviceDoc {
                     strong: c.strong,
                     dfs: c.dfs,
                     alt_plan: c.alt_plan,
+                    limited_clients: c.limited_clients,
+                    psc: c.psc,
                     current: c.current,
                     reason: c.reason,
                     reason_text: reason_text(&c.reason),
@@ -1039,6 +1100,8 @@ fn advice_json(r: &Report<'_>, s: &Snapshot) -> AdviceDoc {
         tool: meta.tool,
         interface: meta.interface,
         notes: meta.notes,
+        verdict: s.advice.verdict,
+        verdict_text: verdict_text(&s.advice.verdict, s.advice.own_band()),
         advice,
     }
 }

@@ -63,6 +63,8 @@ mod ring_view;
 mod scripting;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_h1;
 
 use monitor::Monitor;
 
@@ -78,6 +80,12 @@ pub enum DemoMode {
     NoAdapter,
     /// The adapter disappears after the first scans.
     Gone,
+    /// A crowded airspace: the demo's access points four times over (a
+    /// dense block of flats), for a busy ring.
+    Crowded,
+    /// An adapter without 6 GHz and no 6 GHz access point: the ring shares
+    /// the circle between 2.4 and 5 GHz.
+    No6Ghz,
 }
 
 impl DemoMode {
@@ -88,6 +96,8 @@ impl DemoMode {
             "consent-denied" | "consent" => DemoMode::ConsentDenied,
             "no-adapter" => DemoMode::NoAdapter,
             "gone" => DemoMode::Gone,
+            "crowded" => DemoMode::Crowded,
+            "no-6ghz" => DemoMode::No6Ghz,
             _ => return None,
         })
     }
@@ -98,6 +108,8 @@ impl DemoMode {
             DemoMode::ConsentDenied => "consent-denied",
             DemoMode::NoAdapter => "no-adapter",
             DemoMode::Gone => "gone",
+            DemoMode::Crowded => "crowded",
+            DemoMode::No6Ghz => "no-6ghz",
         }
     }
 }
@@ -212,6 +224,9 @@ pub struct App {
     selected: Option<Mac>,
     ring_hover: Option<Mac>,
     history_hover: Option<Mac>,
+    /// The advice candidate under the pointer (band and occupied range;
+    /// the ring may highlight it).
+    advice_hover: Option<(airring_core::types::Band, airring_core::types::FreqRange)>,
     /// The access point the open ring context menu is for.
     context_target: Option<MenuTarget>,
     search_text: String,
@@ -321,6 +336,7 @@ impl App {
             selected: None,
             ring_hover: None,
             history_hover: None,
+            advice_hover: None,
             context_target: None,
             search_text: String::new(),
             focus_search: false,
@@ -809,6 +825,8 @@ impl eframe::App for App {
         // Left panel.
         if self.settings.left_panel {
             self.left_panel_ui(ui, &pal, six, counts, win_w);
+        } else {
+            self.advice_hover = None;
         }
 
         Self::content_layer(ui, &pal);
@@ -881,7 +899,7 @@ impl eframe::App for App {
                     // drag it back); an automatic widening leaves the ring
                     // more room than a drag may.
                     panel =
-                        panel.exact_size(w.min(win_w * 0.55).max(settings.table_width).min(max_w));
+                        panel.exact_size(w.min(win_w * 0.6).max(settings.table_width).min(max_w));
                 } else if let Some(w) = restore_width(settings.table_width, self.panel_w.1, max_w) {
                     panel = panel.exact_size(w);
                 }
@@ -943,10 +961,9 @@ impl eframe::App for App {
         for a in std::mem::take(&mut self.actions) {
             self.apply(&ctx, a);
         }
-        let title = match self.view.connected().map(|b| b.ssid_or(tr.s.hidden_ssid)) {
-            Some(n) => format!("{n} - AirRing"),
-            None => "AirRing".to_string(),
-        };
+        // Just the app's name: the network's name in the title would show
+        // in the taskbar, Alt+Tab and screen shares.
+        let title = "AirRing".to_string();
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
@@ -1040,6 +1057,12 @@ impl App {
         let out = resp.inner;
         self.actions.extend(out.actions);
         self.probes.extend(out.probes);
+        if out.advice.hovered != self.advice_hover {
+            self.advice_hover = out.advice.hovered;
+            // The ring is drawn after the left panel, but one more frame
+            // keeps every view in step when the hover ends.
+            ui.ctx().request_repaint();
+        }
     }
 
     /// The connected network card's content.

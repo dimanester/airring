@@ -138,7 +138,10 @@ requests and list reads. Clocks: `demo_realtime` (wall clock, `--demo`),
 sleeping loop to the next and returns when the loop sleeps again, so the
 tests are exact and take milliseconds), `with_auto_advance` (virtual,
 free-running: the clock jumps to whatever the loop sleeps until; CLI
-tests).
+tests). A finished scan that nobody collects (the loop was paused during
+it) wakes `sleep_until` once, as Windows' notification ring does; after
+that the sleep ignores it (before M3's gate a paused demo spun a core
+there).
 
 ## CLI
 

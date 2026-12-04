@@ -190,8 +190,8 @@ fn starts_empty_then_shows_the_airspace() {
     assert!(resolver(&format!("ap:{first}")).is_some());
     assert!(resolver("ap:0").is_some());
     assert!(resolver("center").is_some());
-    // The title names the connected network.
-    assert!(r.app.title.ends_with(" - AirRing"), "{}", r.app.title);
+    // The title never names the network (taskbar, screen shares).
+    assert_eq!(r.app.title, "AirRing");
 }
 
 #[test]
@@ -426,7 +426,7 @@ fn a_small_window_keeps_the_panel_widths() {
     let mut r = Rig::new(1360.0, 840.0);
     r.snapshot(6_000);
     let (left, table) = (r.app.settings.left_width, r.app.settings.table_width);
-    assert_eq!((left, table), (248.0, 640.0));
+    assert_eq!((left, table), (248.0, crate::settings::TABLE_DEFAULT));
     // The smallest window narrows both panels...
     r.size = vec2(820.0, 560.0);
     r.frames(3);

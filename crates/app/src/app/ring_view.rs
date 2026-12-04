@@ -5,10 +5,15 @@
 //! access point (the table and the graph highlight it), selection (a
 //! click on empty ring clears it), pin/unpin on a double click, the shared
 //! access point menu on a secondary click (RingScan's "context target"
-//! pattern: the target is fixed when the menu opens). The ring's probe
-//! points go to the harness (`@ap:<BSSID>`, `@ap:<n>`, `@center`).
+//! pattern: the target is fixed when the menu opens). The center disc's
+//! verdict comes from the snapshot's advice (after the view's hysteresis):
+//! "Your channel is fine" or "Better: channel N"; the advice card's
+//! hovered candidate is outlined on the ring. The ring's probe points
+//! go to the harness (`@ap:<BSSID>`, `@ap:<n>`, `@center`,
+//! `@sector:<band>`).
 
 use airring_core::Mac;
+use airring_core::advice::Verdict;
 use airring_core::bss::Bss;
 use eframe::egui::{self, Pos2, Ui};
 
@@ -16,6 +21,7 @@ use super::App;
 use crate::actions::{self, Action};
 use crate::platform;
 use crate::ring::{self, RingHit, RingInput};
+use crate::settings::SixGhz;
 use crate::theme;
 
 impl App {
@@ -33,6 +39,18 @@ impl App {
         let st = &self.settings;
         let label = |m: Mac| st.label(m).map(str::to_string);
         let age = |b: &Bss| self.age_secs(b);
+        let pinned = |m: Mac| st.is_pinned(m);
+        let verdict = self.view.snapshot().and_then(|s| match s.advice.verdict {
+            Verdict::Fine => Some(ring::Verdict {
+                text: tr.s.ring_fine.to_string(),
+                good: true,
+            }),
+            Verdict::Better { channel, .. } => Some(ring::Verdict {
+                text: tr.better(channel),
+                good: false,
+            }),
+            Verdict::NotConnected | Verdict::Unknown => None,
+        });
         let inp = RingInput {
             view: &self.view,
             pal: &pal,
@@ -40,6 +58,7 @@ impl App {
             color_mode: st.color_mode,
             band: st.band,
             six,
+            six_always: st.six_ghz == SixGhz::Always,
             selected: self.selected,
             hovered_from_table,
             matches: visible.as_deref().map(|v| v.as_slice()),
@@ -48,6 +67,9 @@ impl App {
             matches_serial,
             label: &label,
             age: &age,
+            pinned: &pinned,
+            verdict,
+            advice_hover: self.advice_hover,
             animate: ui.style().animation_time > 0.0 && platform::animations_enabled(),
             popup_was_open: self.popup_was_open,
         };

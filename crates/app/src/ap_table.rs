@@ -53,6 +53,17 @@ pub struct ApTable {
     pub want_width: Option<f32>,
     /// The visible columns of the last frame.
     columns: Option<Vec<Column>>,
+    /// The columns the last frame drew (those with room; tests).
+    #[cfg(test)]
+    drawn: Vec<Column>,
+}
+
+#[cfg(test)]
+impl ApTable {
+    /// The columns drawn by the last frame (empty before the first).
+    pub fn shown_columns(&self) -> &[Column] {
+        &self.drawn
+    }
 }
 
 /// Everything the table reads from the app.
@@ -79,33 +90,41 @@ pub struct TableIn<'a> {
 /// Default width of a column; `None` = flexible (shares the rest).
 fn width(c: Column) -> Option<f32> {
     match c {
-        Column::Marker => Some(46.0),
+        Column::Marker => Some(42.0),
         Column::Ssid => None,
-        Column::Bssid => Some(138.0),
-        Column::Vendor => Some(92.0),
+        Column::Bssid => Some(134.0),
+        Column::Vendor => Some(80.0),
         Column::Band => Some(80.0),
-        Column::Channel => Some(60.0),
+        Column::Channel => Some(70.0),
         Column::Width => Some(70.0),
-        Column::Signal => Some(116.0),
-        Column::Security => Some(88.0),
-        Column::Generation => Some(88.0),
+        Column::Signal => Some(102.0),
+        Column::Security => Some(86.0),
+        Column::Generation => Some(84.0),
         Column::Load => Some(76.0),
         Column::LastSeen => Some(80.0),
     }
 }
 
+/// Width of the bar in the Signal column.
+pub const SIGNAL_BAR_W: f32 = 36.0;
+
 /// Least width of the flexible column.
 const FLEX_MIN: f32 = 110.0;
 
-/// Which columns step aside first on a narrow panel.
+/// Which columns step aside first on a narrow panel: the band (the
+/// channel number takes the band's color without it) and the age before
+/// what describes the access point, and the BSSID (the tooltip and the
+/// ring tell the access points apart) before the width, so the default
+/// width shows Network, Channel, Width, Signal and Security, and a table
+/// widened by about 200 pt adds BSSID, Vendor and Generation.
 const DROP_ORDER: [Column; 9] = [
     Column::Load,
-    Column::Vendor,
-    Column::LastSeen,
-    Column::Generation,
-    Column::Width,
     Column::Band,
+    Column::LastSeen,
+    Column::Vendor,
+    Column::Generation,
     Column::Bssid,
+    Column::Width,
     Column::Security,
     Column::Marker,
 ];
@@ -217,6 +236,10 @@ impl ApTable {
         let tr = inp.tr;
         let avail = ui.available_width();
         let cols = layout(settings, avail - 4.0);
+        #[cfg(test)]
+        {
+            self.drawn = cols.iter().map(|c| c.0).collect();
+        }
         let band_shown = cols.iter().any(|&(c, _)| c == Column::Band);
         let dropped: Vec<Column> = Column::ALL
             .into_iter()
@@ -575,7 +598,7 @@ fn group_line(
 /// The signal cell: a bar and the dBm value.
 fn signal_cell(painter: &egui::Painter, cell: Rect, rssi: i32, tr: Tr, pal: Pal, dim: bool) {
     let cy = cell.center().y;
-    let bar = Rect::from_min_size(pos2(cell.left() + 8.0, cy - 2.5), vec2(40.0, 5.0));
+    let bar = Rect::from_min_size(pos2(cell.left() + 8.0, cy - 2.5), vec2(SIGNAL_BAR_W, 5.0));
     let fill = colors::signal_color(rssi, pal.dark);
     let fill = if dim { fill.gamma_multiply(0.5) } else { fill };
     widgets::bar(
@@ -610,7 +633,9 @@ fn cell_ui(
     let cy = cell.center().y;
     let x0 = cell.left() + 8.0;
     let font = FontId::proportional(13.0);
-    let room = cell.width() - 14.0;
+    // 8 pt in from the left; on the right the next cell's own 8 pt inset
+    // keeps the text apart, so 2 pt are enough here.
+    let room = cell.width() - 10.0;
     let stale = b.stale;
     let (main, dim) = if stale {
         (pal.text_faint, pal.text_faint)
@@ -822,5 +847,38 @@ mod tests {
         assert!(!layout(&s, 2000.0).iter().any(|c| c.0 == Column::Bssid));
         s.set_column(Column::Load, true);
         assert!(layout(&s, 2000.0).iter().any(|c| c.0 == Column::Load));
+    }
+
+    #[test]
+    fn the_default_width_shows_the_essential_columns() {
+        let s = Settings::default();
+        let cols: Vec<Column> = layout(&s, crate::settings::TABLE_DEFAULT - PANEL_EXTRA)
+            .iter()
+            .map(|c| c.0)
+            .collect();
+        assert_eq!(
+            cols,
+            vec![
+                Column::Marker,
+                Column::Ssid,
+                Column::Channel,
+                Column::Width,
+                Column::Signal,
+                Column::Security,
+            ]
+        );
+        let name = layout(&s, crate::settings::TABLE_DEFAULT - PANEL_EXTRA)
+            .into_iter()
+            .find(|c| c.0 == Column::Ssid)
+            .map_or(0.0, |c| c.1);
+        assert!(name >= 180.0, "{name}");
+        // About 200 pt more bring back what describes the access point.
+        let wide: Vec<Column> = layout(&s, crate::settings::TABLE_DEFAULT + 200.0 - PANEL_EXTRA)
+            .iter()
+            .map(|c| c.0)
+            .collect();
+        for c in [Column::Bssid, Column::Vendor, Column::Generation] {
+            assert!(wide.contains(&c), "{c:?} {wide:?}");
+        }
     }
 }

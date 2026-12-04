@@ -18,6 +18,12 @@
 //!   (stale ones would only repeat their last value); it keeps the longest
 //!   window offered (30 min) so a wider graph window shows what was
 //!   already heard. Nothing is persisted.
+//! * **Verdict.** The engine computes the advice's verdict per snapshot
+//!   without memory; the view replaces it with the one after hysteresis
+//!   (`Advice::verdict_after` the verdict shown before for the same
+//!   connected BSSID), so a suggestion to move does not flicker on and off
+//!   between scans. Everything that reads `snapshot().advice.verdict` (the
+//!   ring's center, the advice card) sees that one.
 //! * **Notes.** The engine's notes, newest last, at most [`MAX_NOTES`]
 //!   distinct ones.
 //! * **Serial.** [`AirView::serial`] changes whenever anything the ring or
@@ -31,6 +37,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use airring_core::Mac;
+use airring_core::advice::Verdict;
 use airring_core::bss::{BandCounts, Bss};
 use airring_core::history::History;
 use airring_core::types::Band;
@@ -183,6 +190,8 @@ pub struct AirView {
     pub notes: Vec<Note>,
     /// Drop stale entries older than this (ms since last heard).
     stale_ms: u64,
+    /// The verdict shown last and the connected BSSID it was for.
+    verdict_shown: Option<([u8; 6], Verdict)>,
 }
 
 impl Default for AirView {
@@ -210,6 +219,7 @@ impl AirView {
             ),
             notes: Vec::new(),
             stale_ms,
+            verdict_shown: None,
         }
     }
 
@@ -320,8 +330,9 @@ impl AirView {
                     self.status = Status::Running;
                 }
             }
-            Event::Snapshot(s) => {
+            Event::Snapshot(mut s) => {
                 self.status = Status::Running;
+                self.settle_verdict(&mut s);
                 self.history.push_scan(s.fresh(), s.at_ms);
                 self.history.prune(s.at_ms);
                 if self.active.as_ref().is_none_or(|a| a.id == s.iface.id) {
@@ -360,6 +371,20 @@ impl AirView {
             Event::Stopped => self.status = Status::Stopped,
         }
         self.bump();
+    }
+
+    /// Applies the verdict's hysteresis to a new snapshot (see the module
+    /// docs): the snapshot is copied only when the verdict changes.
+    fn settle_verdict(&mut self, s: &mut Arc<Snapshot>) {
+        let previous = match (self.verdict_shown, s.connected_bssid) {
+            (Some((m, v)), Some(c)) if m == c => Some(v),
+            _ => None,
+        };
+        let v = s.advice.verdict_after(previous.as_ref());
+        if v != s.advice.verdict {
+            Arc::make_mut(s).advice.verdict = v;
+        }
+        self.verdict_shown = s.connected_bssid.map(|c| (c, v));
     }
 
     fn rebuild_rows(&mut self) {
@@ -659,6 +684,37 @@ pub mod tests {
             &HashSet::new(),
             &|_| None,
         )
+    }
+
+    #[test]
+    fn the_verdict_settles_per_connected_network() {
+        let mut v = AirView::default();
+        let s = demo_snapshot(1, 6_000);
+        let own = s.connected_bssid.unwrap();
+        assert_eq!(s.advice.verdict, Verdict::Fine);
+        v.apply(Event::Snapshot(Arc::clone(&s)), 0.0);
+        // An unchanged verdict keeps the engine's snapshot (no copy).
+        assert!(Arc::ptr_eq(v.snapshot().unwrap(), &s));
+        assert_eq!(v.verdict_shown, Some((own, Verdict::Fine)));
+        // A suggestion shown for another network does not carry over, and
+        // one that no longer holds is dropped.
+        let stale_better = Verdict::Better {
+            channel: 149,
+            width: airring_core::types::ChannelWidth::W80,
+            gain: 0.5,
+        };
+        for who in [[9u8; 6], own] {
+            v.verdict_shown = Some((who, stale_better));
+            v.apply(Event::Snapshot(demo_snapshot(2, 11_000)), 1.0);
+            assert_eq!(v.snapshot().unwrap().advice.verdict, Verdict::Fine);
+        }
+        // An engine verdict the hysteresis overrides is replaced in a copy.
+        let mut odd = Snapshot::clone(&demo_snapshot(3, 16_000));
+        odd.advice.verdict = stale_better;
+        let odd = Arc::new(odd);
+        v.apply(Event::Snapshot(Arc::clone(&odd)), 2.0);
+        assert!(!Arc::ptr_eq(v.snapshot().unwrap(), &odd));
+        assert_eq!(v.snapshot().unwrap().advice.verdict, Verdict::Fine);
     }
 
     #[test]

@@ -1,6 +1,8 @@
-//! The scan loop: starting it on the simulator (`--demo`) or on Windows'
-//! WLAN API, handing its events to the view, and keeping it in step with
-//! the settings (interval, interface, pause).
+//! The scan loop: starting it on the simulator (`--demo`,
+//! `--demo=crowded` with four times as many access points and
+//! `--demo=no-6ghz` with neither a 6 GHz adapter nor 6 GHz access points) or on
+//! Windows' WLAN API, handing its events to the view, and keeping it in
+//! step with the settings (interval, interface, pause).
 //!
 //! The loop (`airring_engine::start`) runs on its own thread and sends
 //! [`Event`]s into a bounded channel. A small forwarding thread moves them
@@ -15,8 +17,13 @@
 //! restart.
 
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Duration;
 
-use airring_engine::{Backend, Event, MonitorConfig, MonitorHandle, SimBackend, SimControl};
+use airring_core::bss::Observation;
+use airring_engine::{
+    Backend, ConnInfo, ConsentState, Event, IfaceInfo, MonitorConfig, MonitorHandle, ScanWait,
+    SimBackend, SimControl, Wake,
+};
 use eframe::egui::Context;
 
 use super::{App, DemoMode};
@@ -66,10 +73,122 @@ impl Monitor {
 fn sim_backend(mode: DemoMode) -> SimBackend {
     let sim = SimBackend::demo_realtime(DEMO_SEED);
     match mode {
-        DemoMode::Normal => sim.with_second_interface(),
+        DemoMode::Normal | DemoMode::Crowded | DemoMode::No6Ghz => sim.with_second_interface(),
         DemoMode::ConsentDenied => sim.with_consent_denied(true),
         DemoMode::NoAdapter => sim.with_no_adapter(true),
         DemoMode::Gone => sim.with_adapter_gone_at(DEMO_GONE_AT_MS),
+    }
+}
+
+/// Copies of every demo access point in [`DemoMode::Crowded`] (the
+/// airspace has `1 + CROWD_COPIES` times as many).
+pub(crate) const CROWD_COPIES: u8 = 3;
+
+/// The demo variants made from the simulator's list.
+///
+/// `Crowded`: the list plus [`CROWD_COPIES`] copies of every access point
+/// but the connected one, as the neighbors of the neighbors would be:
+/// other BSSIDs (same vendor), the name with a flat number, 4 to 12 dB
+/// weaker, and in 2.4 GHz on a channel nearby. `No6Ghz`: the 6 GHz
+/// entries are left out and the adapters say they have no 6 GHz. Pure in
+/// the simulator's list, so both stay deterministic.
+struct Shaped {
+    sim: SimBackend,
+    mode: DemoMode,
+}
+
+/// The lowest 6 GHz center frequency, kHz.
+const SIX_GHZ_KHZ: u32 = 5_925_000;
+
+/// The list of a [`Shaped`] demo `mode` from the simulator's `base`.
+pub(crate) fn shape(base: Vec<Observation>, mode: DemoMode) -> Vec<Observation> {
+    match mode {
+        DemoMode::Crowded => {
+            let mut out = base.clone();
+            for k in 1..=CROWD_COPIES {
+                out.extend(
+                    base.iter()
+                        .filter(|o| !o.connected)
+                        .map(|o| crowd_copy(o, k)),
+                );
+            }
+            out
+        }
+        DemoMode::No6Ghz => base
+            .into_iter()
+            .filter(|o| o.center_khz < SIX_GHZ_KHZ)
+            .collect(),
+        _ => base,
+    }
+}
+
+/// The crowded copy `k` (1-based) of an observation.
+pub(crate) fn crowd_copy(o: &Observation, k: u8) -> Observation {
+    let mut c = o.clone();
+    // Another BSSID of the same vendor: the fourth byte changes.
+    c.bssid[3] ^= k.wrapping_mul(0x35);
+    c.connected = false;
+    c.rssi_dbm = (o.rssi_dbm - 4 * i32::from(k) - i32::from(o.bssid[5] % 5)).max(-94);
+    if !c.ssid.is_empty() {
+        let suffix = format!("-{}{}", k + 1, o.bssid[4] % 10);
+        c.ssid.truncate(32 - suffix.len());
+        c.ssid.extend_from_slice(suffix.as_bytes());
+    }
+    // 2.4 GHz: spread over the channels nearby (1–13; the IEs keep their
+    // width, the channel comes from the center frequency).
+    let mhz = o.center_khz / 1000;
+    if (2412..=2472).contains(&mhz) {
+        let shift = [5u32, 10, 15][usize::from(k - 1) % 3];
+        let f = if mhz + shift <= 2472 {
+            mhz + shift
+        } else {
+            mhz - shift
+        };
+        c.center_khz = f * 1000;
+    }
+    c
+}
+
+impl Backend for Shaped {
+    fn interfaces(&mut self) -> std::io::Result<Vec<IfaceInfo>> {
+        let mut list = self.sim.interfaces()?;
+        if self.mode == DemoMode::No6Ghz {
+            for i in &mut list {
+                i.six_ghz = false;
+                if i.description.contains("6E") {
+                    i.description = "Demo Wi-Fi 6 adapter".into();
+                }
+            }
+        }
+        Ok(list)
+    }
+
+    fn request_scan(&mut self, iface: &str) -> std::io::Result<()> {
+        self.sim.request_scan(iface)
+    }
+
+    fn wait_scan(&mut self, iface: &str, timeout: Duration) -> ScanWait {
+        self.sim.wait_scan(iface, timeout)
+    }
+
+    fn bss_list(&mut self, iface: &str) -> std::io::Result<Vec<Observation>> {
+        Ok(shape(self.sim.bss_list(iface)?, self.mode))
+    }
+
+    fn connection(&mut self, iface: &str) -> std::io::Result<Option<ConnInfo>> {
+        self.sim.connection(iface)
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.sim.now_ms()
+    }
+
+    fn consent(&mut self, iface: &str) -> ConsentState {
+        self.sim.consent(iface)
+    }
+
+    fn sleep_until(&mut self, until_ms: u64, wake: &Wake) {
+        self.sim.sleep_until(until_ms, wake);
     }
 }
 
@@ -106,7 +225,13 @@ impl App {
             Some(mode) => {
                 let sim = sim_backend(mode);
                 let ctl = sim.control();
-                Monitor::start(ctx, Box::new(sim), cfg, Some(ctl))
+                let backend: Box<dyn Backend> =
+                    if matches!(mode, DemoMode::Crowded | DemoMode::No6Ghz) {
+                        Box::new(Shaped { sim, mode })
+                    } else {
+                        Box::new(sim)
+                    };
+                Monitor::start(ctx, backend, cfg, Some(ctl))
             }
             None => Monitor::start(ctx, Box::new(airring_engine::WinBackend::new()), cfg, None),
         };
@@ -213,8 +338,55 @@ impl App {
                 }
                 _ => {}
             }
-            self.demo = Some(DemoMode::Normal);
+            if !matches!(self.demo, Some(DemoMode::Crowded | DemoMode::No6Ghz)) {
+                self.demo = Some(DemoMode::Normal);
+            }
         }
         m.handle.scan_now();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use airring_core::bss::Bss;
+    use airring_core::types::Band;
+
+    use super::*;
+
+    #[test]
+    fn the_crowded_demo_is_four_distinct_airspaces() {
+        let base = airring_core::synth::demo_airspace(DEMO_SEED).observations(6_000);
+        let all = shape(base.clone(), DemoMode::Crowded);
+        let ids: HashSet<[u8; 6]> = all.iter().map(|o| o.bssid).collect();
+        assert_eq!(ids.len(), all.len(), "BSSIDs stay unique");
+        assert!(all.len() >= 4 * base.len() - 3);
+        assert_eq!(all.iter().filter(|o| o.connected).count(), 1);
+        for o in &all {
+            let b = Bss::from_observation(o).expect("a valid entry");
+            if b.band == Band::G2_4 {
+                assert!((1..=13).contains(&b.channel), "{}", b.channel);
+            }
+            assert!(b.ssid.len() <= 32);
+            assert!((-95..=-20).contains(&b.rssi_dbm));
+        }
+        // Deterministic.
+        assert_eq!(crowd_copy(&base[0], 2), crowd_copy(&base[0], 2));
+    }
+
+    #[test]
+    fn the_no_6ghz_demo_keeps_2_4_and_5_ghz() {
+        let base = airring_core::synth::demo_airspace(DEMO_SEED).observations(6_000);
+        let bands = |list: &[Observation]| -> HashSet<Band> {
+            list.iter()
+                .filter_map(|o| Bss::from_observation(o).map(|b| b.band))
+                .collect()
+        };
+        assert!(bands(&base).contains(&Band::G6), "the demo has 6 GHz");
+        let two = shape(base.clone(), DemoMode::No6Ghz);
+        assert_eq!(bands(&two), HashSet::from([Band::G2_4, Band::G5]));
+        assert_eq!(two.iter().filter(|o| o.connected).count(), 1);
+        assert_eq!(shape(base.clone(), DemoMode::Normal), base);
     }
 }

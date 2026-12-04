@@ -48,7 +48,7 @@
 //! | `export <file.csv\|file.json>` | export without the save dialog (a bare name goes to `%TEMP%\airring-dev`) |
 //! | `panel left\|table\|history\|advice on\|off` | show or hide a panel |
 //! | `set <key> <value>` | `interval <s>`, `history <min>`, `stale <s>`, `show-stale on\|off`, `six auto\|always\|never`, `group on\|off`, `pause-on-start on\|off`, `column <name> on\|off`, `sort <column> [asc\|desc]` |
-//! | `sim normal\|consent-denied\|no-adapter\|gone` | restart the simulated monitor in that state (`--demo` only) |
+//! | `sim normal\|consent-denied\|no-adapter\|gone\|crowded\|no-6ghz` | restart the simulated monitor in that state (`--demo` only) |
 //! | `log <file.json>` | dump state as JSON |
 //! | `idle <sec>` | stop driving frames for `sec` seconds (see above) |
 //! | `quit` | close the window |
@@ -382,7 +382,12 @@ fn parse_cmd(line: &str) -> Result<Cmd, String> {
                 .ok_or("set needs a key and a value")?;
             app(AppCmd::Set(k.to_ascii_lowercase(), v.trim().to_string()))
         }
-        "sim" if matches!(rest, "normal" | "consent-denied" | "no-adapter" | "gone") => {
+        "sim"
+            if matches!(
+                rest,
+                "normal" | "consent-denied" | "no-adapter" | "gone" | "crowded" | "no-6ghz"
+            ) =>
+        {
             app1(AppCmd::Sim(rest.to_string()))
         }
         "log" if !rest.is_empty() => app1(AppCmd::Log(PathBuf::from(rest))),

@@ -12,6 +12,13 @@
 //! entries and the label map [`MAX_LABELS`]. History:
 //!
 //! * 1: the first layout.
+//! * 2: the access point table is a little narrower by default
+//!   ([`TABLE_DEFAULT`], was 640 pt) so the ring gets the larger share of
+//!   a 1360 × 840 window (Network, Channel, Width, Signal and Security
+//!   show; the other columns come back as the table is widened), and the
+//!   history panel is taller ([`HISTORY_DEFAULT`], was 180 pt); a file
+//!   that still has an old default (the user never resized the panel)
+//!   gets the new one.
 //!
 //! BSSIDs are kept as text (`AA:BB:CC:DD:EE:FF`, the form `Mac` prints),
 //! so the file stays readable; [`Settings::sanitize`] normalizes them.
@@ -25,7 +32,7 @@ use serde::{Deserialize, Serialize};
 pub const KEY: &str = "airring.settings";
 
 /// Current settings version (see the module docs).
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// Scan intervals offered (seconds); the engine clamps to 2..=60 s.
 pub const INTERVALS_S: [u32; 4] = [2, 5, 10, 30];
@@ -46,6 +53,14 @@ pub const MAX_HIDDEN: usize = 256;
 pub const LEFT_WIDTH: std::ops::RangeInclusive<f32> = 220.0..=360.0;
 /// Widths the access point table may have.
 pub const TABLE_WIDTH: std::ops::RangeInclusive<f32> = 360.0..=1200.0;
+/// Default width of the access point table (since version 2).
+pub const TABLE_DEFAULT: f32 = 600.0;
+/// Default width of the access point table in version 1.
+const TABLE_DEFAULT_V1: f32 = 640.0;
+/// Default height of the history panel (since version 2).
+pub const HISTORY_DEFAULT: f32 = 210.0;
+/// Default height of the history panel in version 1.
+const HISTORY_DEFAULT_V1: f32 = 180.0;
 /// Heights the history graph may have.
 pub const HISTORY_HEIGHT: std::ops::RangeInclusive<f32> = 120.0..=420.0;
 
@@ -274,6 +289,8 @@ pub struct Settings {
     pub history_panel: bool,
     /// The channel advice card in the left panel.
     pub advice_panel: bool,
+    /// The history graph's walk mode (a big readout of the signal).
+    pub history_walk: bool,
     pub left_width: f32,
     pub table_width: f32,
     pub history_height: f32,
@@ -308,9 +325,10 @@ impl Default for Settings {
             right_panel: true,
             history_panel: true,
             advice_panel: true,
+            history_walk: false,
             left_width: 248.0,
-            table_width: 640.0,
-            history_height: 180.0,
+            table_width: TABLE_DEFAULT,
+            history_height: HISTORY_DEFAULT,
             hidden_columns: default_hidden(),
             sort: Column::Signal,
             sort_ascending: false,
@@ -337,8 +355,17 @@ impl Settings {
     /// One-time changes for settings loaded from an older file; call once
     /// after loading (see the module docs).
     pub fn migrate(&mut self) {
-        // Version 1 is the first layout: nothing to change yet. A newer
-        // build's file keeps its version (its migrations ran).
+        // 0/1 → 2: the old default table width becomes the new one (a
+        // width the user dragged to stays).
+        if self.version < 2 && (self.table_width - TABLE_DEFAULT_V1).abs() < 0.5 {
+            self.table_width = TABLE_DEFAULT;
+        }
+        // 0/1 → 2: the history panel grows by two table rows so the graph
+        // reads at the default size (a dragged height stays).
+        if self.version < 2 && (self.history_height - HISTORY_DEFAULT_V1).abs() < 0.5 {
+            self.history_height = HISTORY_DEFAULT;
+        }
+        // A newer build's file keeps its version (its migrations ran).
         self.version = self.version.max(VERSION);
     }
 
@@ -377,8 +404,8 @@ impl Settings {
             }
         };
         self.left_width = w(self.left_width, &LEFT_WIDTH, 248.0);
-        self.table_width = w(self.table_width, &TABLE_WIDTH, 640.0);
-        self.history_height = w(self.history_height, &HISTORY_HEIGHT, 180.0);
+        self.table_width = w(self.table_width, &TABLE_WIDTH, TABLE_DEFAULT);
+        self.history_height = w(self.history_height, &HISTORY_HEIGHT, HISTORY_DEFAULT);
         self.hidden_columns.retain(|c| !c.required());
         self.hidden_columns.sort_by_key(|c| *c as u8);
         self.hidden_columns.dedup();
@@ -574,7 +601,31 @@ mod tests {
             ..Settings::default()
         };
         s.sanitize();
+        assert_eq!(s.table_width, TABLE_DEFAULT);
+    }
+
+    #[test]
+    fn version_two_resets_an_untouched_table() {
+        // The old default (never resized) becomes the new one…
+        let s = load(r#"{"version": 1, "table_width": 640.0}"#);
+        assert_eq!((s.version, s.table_width), (2, TABLE_DEFAULT));
+        let s = load(r#"{"table_width": 640.0}"#);
+        assert_eq!(s.table_width, TABLE_DEFAULT);
+        // … a width the user chose stays, and so does a newer file's.
+        let s = load(r#"{"version": 1, "table_width": 700.0}"#);
+        assert_eq!(s.table_width, 700.0);
+        let s = load(r#"{"version": 2, "table_width": 640.0}"#);
         assert_eq!(s.table_width, 640.0);
+        // The history panel likewise.
+        let s = load(r#"{"version": 1, "history_height": 180.0}"#);
+        assert_eq!(s.history_height, HISTORY_DEFAULT);
+        let s = load(r#"{"version": 1, "history_height": 260.0}"#);
+        assert_eq!(s.history_height, 260.0);
+        let s = load(r#"{"version": 2, "history_height": 180.0}"#);
+        assert_eq!(s.history_height, 180.0);
+        // Walk mode is off unless chosen.
+        assert!(!load("{}").history_walk);
+        assert!(load(r#"{"history_walk": true}"#).history_walk);
     }
 
     #[test]

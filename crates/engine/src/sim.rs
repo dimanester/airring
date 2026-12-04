@@ -385,6 +385,10 @@ pub struct SimBackend {
     list_ms: u64,
     /// For waits made without the loop's wake.
     own_wake: Wake,
+    /// The end of a finished, uncollected scan that a sleep already woke
+    /// for (a loop paused mid-scan does not collect it: waking for it
+    /// again would spin).
+    told_end: Option<u64>,
 }
 
 impl SimBackend {
@@ -415,6 +419,7 @@ impl SimBackend {
             pending: None,
             list_ms: 0,
             own_wake: Wake::new(),
+            told_end: None,
         }
     }
 
@@ -521,9 +526,13 @@ impl SimBackend {
             Some((_, end)) if self.ctl.scan_outcome() != SimScan::Never => *end,
             _ => u64::MAX,
         };
+        scan.min(self.gone_news(now))
+    }
+
+    /// When the first interface goes away, if that is still ahead.
+    fn gone_news(&self, now: u64) -> u64 {
         let gone_at = self.ctl.0.gone_at.load(Ordering::SeqCst);
-        let gone_at = if gone_at > now { gone_at } else { u64::MAX };
-        scan.min(gone_at)
+        if gone_at > now { gone_at } else { u64::MAX }
     }
 
     fn iface_info(&self, id: &str) -> IfaceInfo {
@@ -655,8 +664,19 @@ impl Backend for SimBackend {
 
     fn sleep_until(&mut self, until_ms: u64, wake: &Wake) {
         let now = self.clock.now_ms();
-        let until = until_ms.min(self.next_news(now));
-        self.clock.sleep(until, wake);
+        let mut news = self.next_news(now);
+        if news <= now {
+            // A finished scan nobody collected wakes the sleeper once (as
+            // WinBackend's notification ring does); a paused loop leaves it
+            // there, and waking for it again would spin.
+            let end = self.pending.as_ref().map(|(_, end)| *end);
+            if self.told_end == end {
+                news = self.gone_news(now);
+            } else {
+                self.told_end = end;
+            }
+        }
+        self.clock.sleep(until_ms.min(news), wake);
     }
 }
 
@@ -770,5 +790,27 @@ mod tests {
         // advance is a no-op on the wall clock.
         s.advance(100_000);
         assert!(s.now_ms() < 100_000);
+    }
+
+    #[test]
+    fn an_uncollected_scan_wakes_a_sleeper_once() {
+        // A loop paused mid-scan never collects the scan: the first sleep
+        // returns at once (the news), the next ones really sleep.
+        let opts = SimOptions {
+            scan_latency_ms: 5,
+            ..SimOptions::default()
+        };
+        let mut s = SimBackend::new(1, opts, true);
+        s.request_scan(DEMO_IFACE).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        let wake = Wake::new();
+        let t = Instant::now();
+        s.sleep_until(s.now_ms() + 2_000, &wake);
+        assert!(t.elapsed() < Duration::from_millis(1_000));
+        let t = Instant::now();
+        s.sleep_until(s.now_ms() + 150, &wake);
+        assert!(t.elapsed() >= Duration::from_millis(100));
+        // It is still there for the wait to collect.
+        assert_eq!(s.wait_scan(DEMO_IFACE, Duration::ZERO), ScanWait::Completed);
     }
 }

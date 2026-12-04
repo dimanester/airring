@@ -6,6 +6,7 @@
 //! airring.exe --cli [options]    headless scan (airring-engine's CLI)
 //! airring.exe --demo[=STATE]     the simulated demo airspace (no Wi-Fi calls);
 //!                                STATE: consent-denied | no-adapter | gone
+//!                                       | crowded | no-6ghz
 //! airring.exe --demo --script "CMDS"
 //!                                UI test harness (see harness.rs)
 //! airring.exe --demo --script-file F
@@ -110,7 +111,8 @@ usage: airring.exe                     watch the Wi-Fi airspace
        airring.exe --cli ...           headless scan; airring.exe --cli --help
        airring.exe --demo[=STATE]      the simulated demo airspace (no Wi-Fi
                                        calls); STATE: consent-denied,
-                                       no-adapter, gone
+                                       no-adapter, gone, crowded,
+                                       no-6ghz
        airring.exe --demo --script \"CMDS\" | --script-file FILE
                                        UI test harness
        airring.exe --live --script-file FILE
@@ -300,6 +302,8 @@ mod tests {
             ("--demo=no-adapter", DemoMode::NoAdapter),
             ("--demo=gone", DemoMode::Gone),
             ("--demo=normal", DemoMode::Normal),
+            ("--demo=crowded", DemoMode::Crowded),
+            ("--demo=no-6ghz", DemoMode::No6Ghz),
         ] {
             assert_eq!(parse(&[arg]).unwrap().opts.demo, Some(mode));
         }

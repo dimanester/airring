@@ -301,6 +301,51 @@ and its harness log leaves out BSSIDs, names, copied text and the window
 title. Screenshots stay in the git-ignored `shots/` until the M3/M4 set
 goes to `docs/screenshots`.
 
+*M3:* the ring, the history graph and the advice card are built behind
+the same contracts (`crates/app/README.md` has the modules and probes).
+
+* **Ring layout.** Angles run clockwise from 12 o'clock, with a gap
+  there for the level scale. Band shares are fixed, not by MHz: 2.4 / 5 /
+  6 GHz take 32 / 42 / 26 % of the circle (35 / 65 % without the 6 GHz
+  sector; a band chip gives one band the whole circle). Inside a band
+  the sub-bands (5 GHz U-NII-1/2/2e/3, 6 GHz U-NII-5 to 8) share the
+  room by activity: an empty one shrinks to a minimum slice (room for
+  its first channel number), the rarely used ranges (5 GHz 32 and
+  68–96, 2.4 GHz 14) take no room unless used, and a change eases over
+  0.3 s. The 6 GHz sector shows when the adapter may do 6 GHz or a
+  6 GHz BSS is heard (setting Automatic / Always / Never). Level:
+  −95 dBm at the inner track, −30 dBm at the edge, `x^0.75` so weak
+  hills stay visible; hills are polar trapezoids with `w/8` flanks.
+  Below an outer radius of 130 pt the level scale, the channel numbers
+  and the names are left out; names never overlap (polar boxes), and
+  the center disc fits its lines to the chord or uses shorter wording.
+* **Advice.** Candidates are ranked at the own network's width (else
+  80 MHz; 20 MHz in 2.4 GHz). A caveat (DFS, the 1/5/9/13 plan) ranks a
+  candidate first only when it is about half as busy; channels 12–13
+  are never first and 14 never offered; 6 GHz is offered only when a
+  6 GHz BSS is heard, and above channel 93 only where the area shows the
+  whole band is open. The verdict says "better" only when the own
+  channel is at least 1.5× and 0.25 worse than the best candidate at the
+  own width, and keeps it while 1.25× and 0.15 (hysteresis in the view,
+  per connected BSSID). Red score bars start at about two strong
+  neighbors. The card says it is an estimate from what this PC hears.
+* **History.** The right edge is the latest snapshot, not the clock;
+  the time axis slides to it over 0.45 s. The connected line, up to 8
+  pins and the selection, in the ring's colors; gaps longer than three
+  intervals + 2 s break a line; the focused line is bold with a fill;
+  a hover crosshair with non-overlapping value bubbles; legend chips
+  select, pin and unpin; the walk mode shows a big readout, its quality
+  word and min / average / max.
+* **Repaints.** Nothing asks for frames at rest: the ring only while a
+  hill eases (0.25 s), the layout moves (0.3 s) or the scan pulse runs
+  (0.6 s), the graph only while its axis slides; the status bar's
+  seconds tick is the only timer. Headless tests assert a resting ring
+  and graph request no repaint; the harness `idle` measures it (paused:
+  about one frame in 5 s).
+* Demo states added: `--demo=crowded` (the access points four times over)
+  and `--demo=no-6ghz` (no 6 GHz adapter or BSS). The default table is
+  600 pt so the ring keeps its scales at 1360 × 840.
+
 ## 2. Tests and measurements
 
 * Linux CI: `chan` tables (all channels of each band, widths, overlap),

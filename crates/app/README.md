@@ -20,6 +20,8 @@ airring.exe                     the window (watches the airspace from the start)
 airring.exe --cli ...           headless scan (airring-engine's CLI; --cli --help)
 airring.exe --demo[=STATE]      the simulated demo airspace (no Wi-Fi calls at all);
                                 STATE: consent-denied | no-adapter | gone
+                                       | crowded (four times the access points)
+                                       | no-6ghz (no 6 GHz adapter or access point)
 airring.exe --demo --script "CMDS"   UI test harness (below); --script-file FILE
 airring.exe --live --script-file FILE  the harness on the real adapter (development)
 ```
@@ -95,7 +97,7 @@ counts), the **channel advice card** (toggleable) and a small "♥ Support"
 link at the bottom. Everything above the link scrolls and fades out at a
 cut edge.
 
-**Access point table** (640 pt by default, resizable, can be hidden):
+**Access point table** (600 pt by default, resizable, can be hidden):
 virtualized (`show_rows`, 26 pt rows), columns Marker (connected / pinned
 markers and the color swatch) · Network (‹hidden› muted, the user's label)
 · BSSID · Vendor (short name or "randomized") · Band · Channel · Width ("?"
@@ -105,13 +107,17 @@ reverses); the header's context menu shows and hides columns and switches
 "group by network name" (all persisted). Groups are collapsible lines
 ("Name · 3 access points"). Stale rows are dimmed. On a narrow panel the
 less important columns step aside for that frame (the sort column last;
-the header menu marks them "no room"); turning a column on widens the panel once so it shows
-(up to 55 % of the window; a drag may go to 70 %, the ring keeps 300 pt).
+the header menu marks them "no room": Load, Band, Last seen, Vendor,
+Generation, BSSID, Width, Security, then the marker, so the default
+width shows Network, Channel, Width, Signal and Security and about 200 pt
+more bring back BSSID, Vendor and Generation; at 1360 × 840 the ring gets
+the larger share); turning a column on widens the panel once so it shows
+(up to 60 % of the window; a drag may go to 70 %, the ring keeps 300 pt).
 
-**Signal history** (bottom, under the ring and the table; 180 pt,
+**Signal history** (bottom, under the ring and the table; 210 pt,
 resizable 120–420, toggleable): dBm over the history window for the
-connected access point and the pinned ones; header with the window choice
-and a close button.
+connected access point, the pinned ones and the selection; header with
+the Walk toggle, the window choice and a close button.
 
 **Status bar** (30 pt): state ("Scanned 5 s ago", "Paused", "Waiting for the
 first scan…", "No location access", ...), "(from the cache)" when Windows
@@ -141,7 +147,9 @@ the table "Nothing heard yet".
 "Start paused" is on) on `WinBackend`, or on
 `SimBackend::demo_realtime(1)` with `--demo` (with a second, disconnected
 demo adapter; `=consent-denied`, `=no-adapter` and `=gone` (the adapter
-disappears after 4 s) switch the simulator's states). The first snapshot
+disappears after 4 s) switch the simulator's states; `=crowded` and
+`=no-6ghz` reshape its list through a small wrapper backend, `Shaped`).
+The first snapshot
 arrives after the simulator's 1.5 s scan. A forwarding thread moves the
 engine's events into the app's channel and calls `request_repaint`, so an
 idle window draws a frame per event and otherwise only the status bar's
@@ -166,8 +174,9 @@ wiped at start unless `AIRRING_KEEP_STATE` is set).
 
 ## M3 contracts
 
-The ring, the history graph and the advice card are M2 placeholders behind
-contracts that M3 keeps; the app talks to them only through these types.
+The ring, the history graph and the advice card sit behind these
+contracts (M2's placeholders, filled in by M3); the app talks to them
+only through these types. Each module's docs describe the drawing.
 
 ### Ring (`ring/mod.rs`, app side `app/ring_view.rs`)
 
@@ -187,36 +196,34 @@ pub fn show(ui: &mut Ui, state: &mut RingState, inp: RingInput<'_>) -> RingOutpu
   `view.rows()`; the others are dimmed; `None` = no search), `hidden` (not
   drawn), `show_stale`, `matches_serial` (changes with the three), `label`
   and `age` (tooltip), `animate`, `popup_was_open` (the click that closes
-  a menu must not also select).
+  a menu must not also select). M3 added `six_always` (the 6 GHz setting
+  is Always), `pinned` (tooltip), `verdict` (the center disc's advice
+  line, worded by the app) and `advice_hover` (the advice card's hovered
+  candidate, outlined on the ring).
 * `RingOutput`: `rect`, `hovered` (the table and the graph highlight it),
   `clicked: Option<RingHit>` (`Ap(bssid)`, `Center`, `Empty`),
   `double_clicked`, `context` (a secondary click on an arc: the app fixes
   the menu target and attaches the shared menu to `response`), `response`,
-  `probes: Option<RingProbes>` (`point("center")`, `point("ap:<BSSID>")`).
+  `probes: Option<RingProbes>` (`point("center")`, `point("ap:<BSSID>")`,
+  `point("sector:2.4|5|6")`).
 * The ring never changes app state and never starts anything.
 
-The placeholder: band sectors clockwise from 12 o'clock with 5° gaps (25 /
-45 / 30 % of the circle with 6 GHz, 35 / 65 % without), each mapping its
-band edges linearly (`sectors`, `angle_of`, `freq_at`, `polar`); level
-circles every 10 dB, channel numbers inside, the DFS range (5250–5730 MHz)
-tinted, band names outside. Every access point is an annular sector over
-each occupied range (`Bss::ranges`) from the inner track to a radius given
-by its RSSI (−95 dBm at the track, −30 dBm at the edge), translucent fill
-and a solid outline in the color mode's color; strong ones are drawn first
-(weak ones stay on top), the connected one last with a thick outline;
-stale ones fade; a selection or hover dims the others. Hit test: pointer
-→ (radius, angle) → frequency → a 5 MHz bucket → the smallest arc there
-that holds the point. The center disc: connected SSID, dBm (signal color),
-band · channel · width and "Better: channel N" when the advice has a better
-channel in that band. A small ring (outer radius under 130 pt, the
-smallest window) leaves out the channel numbers and gives the disc their
-room; the disc drops the lines that do not fit (the level stays), and
-channel numbers closer than 22 pt to the previous one are skipped. The
-tooltip lists every field (BSSID and vendor,
-band, channel, width, center frequency, signal and quality, security,
-standard, BSS load and clients, streams, country, WPS name, last heard).
-M3 replaces the internals (hills with sloped flanks, compressed 5 GHz
-gaps, scan pulse) and may add an app-clock field for animations.
+As built (M3, `ring/`): `layout` maps frequency to angle: band sectors
+clockwise from 12 o'clock (a gap at the top for the level scale; 32 / 42 /
+26 % with 6 GHz, 35 / 65 % without; a band chip gives one band the whole
+circle), each band split into sub-band spans so empty ones shrink to a
+small slice and busy ones grow (5 GHz U-NII-1/2/2e/3, the rarely used
+ranges take no room unless used); the layout eases over 0.3 s when the
+activity changes. `geometry`: the level curve (−95 dBm at the inner track,
+−30 dBm at the edge, `x^0.75`), hills as polar trapezoids with flanks of
+w/8 and a soft shoulder, the hit test (5 MHz buckets → the nearest
+outline above the pointer). `mesh` tessellates into one cached mesh,
+`labels` places names (tangential or radial, never overlapping) and the
+inner channel numbers, `paint` draws the track, DFS tint, level circles
+and scale, band rims, the scan pulse (0.6 s), the advice candidate and
+the center disc, `tooltip` every field. No frame is requested at rest.
+A small ring (outer radius under 130 pt) leaves out the scales and the
+names.
 
 ### History (`history_view.rs`, app side `app/history.rs`)
 
@@ -234,11 +241,14 @@ pub fn show(ui: &mut Ui, inp: &HistoryInput<'_>) -> HistoryOutput
   entry; the ring and the table highlight it), `clicked` (the app selects
   it).
 
-The placeholder: a −95…−30 dBm axis with grid lines every 10 dB, a time
-axis ending at 0 (now), one polyline per series (thicker for the connected
-one and for the focused one, the others dimmed while one is focused), the
-legend under the plot with each series' last level, and a hint when
-nothing is pinned.
+As built (M3): quality bands with words, a level grid, a time axis that
+slides with a 0.45 s ease, lines broken at gaps, the focused line bold
+with a fill under it, a hover crosshair with value bubbles, a legend of
+chips (click selects, ✕ unpins, the pin pins the selection) and the walk
+mode (a big readout of the selected or connected access point, its
+quality word, min / average / max). `HistoryInput` gained `walk` and
+`pins_full`, `HistoryOutput` `pin`, `unpin`; probes `history:<BSSID>`,
+`history:<BSSID>:unpin|pin`, `history-walk`.
 
 ### Advice (`advice_view.rs`)
 
@@ -252,12 +262,19 @@ pub fn show(ui: &mut Ui, inp: &AdviceInput<'_>) -> AdviceOutput
 * `AdviceOutput`: `hovered: Option<(Band, FreqRange)>` (the candidate under
   the pointer; M3's ring may highlight it).
 
-The placeholder: per band (2.4, 5, and 6 GHz when present) the three best
-candidates: "Channel N", the width, "yours" on the channel the connected
-access point uses, a "DFS" tag (with a tooltip), a score bar relative to
-the worst of the three (0 = nothing heard) and the reason in words
-(`Tr::reason`: "nothing heard here", "only 2 weak APs", "3 overlapping, 1
-strong", "channel 62% busy").
+As built (M3): the verdict box first (from the snapshot's
+`advice.verdict` with the view's hysteresis: "Your channel 44 is fine",
+"Channel 36 (80 MHz) would be quieter" with the estimated gain and the
+candidate's caveats, or what to read the list as when not connected),
+then per band the three best channels at the ranked width (the own one
+added when it ranks lower, titled with the own primary channel), a score
+bar on a fixed scale (green quiet, amber busy, red from about two strong
+neighbors), caveat chips (DFS, not all devices, 1/5/9/13) with tooltips,
+the reason in words, "Show all (N)" with the other widths, and a note
+that this is an estimate from what this PC hears. The core ranks
+candidates with caveats down (DFS and 5/9 only when twice as quiet),
+never puts 12–13 first, and offers 6 GHz above channel 93 only where the
+area shows the whole band is open.
 
 ### Layout
 
@@ -292,7 +309,7 @@ instead of the clipboard, links and the Settings page are only recorded.
 | `export <file.csv\|.json>` | export without the dialog (a bare name goes to `%TEMP%\airring-dev`) |
 | `panel left\|table\|history\|advice on\|off` | panels |
 | `set interval\|history\|stale\|show-stale\|six\|group\|pause-on-start\|column\|sort …` | more settings (`column <key> on\|off`, `sort <key> [asc\|desc]`) |
-| `sim normal\|consent-denied\|no-adapter\|gone` | restart the simulator in that state |
+| `sim normal\|consent-denied\|no-adapter\|gone\|crowded\|no-6ghz` | restart the simulator in that state (`crowded`: the demo's access points four times over; `no-6ghz`: the adapters have no 6 GHz and the 6 GHz entries are left out, so 2.4 and 5 GHz share the ring) |
 | `log <file.json>` | state dump (below) |
 | `idle <sec>` | the harness stops driving frames; the log's `idle` has the frames drawn meanwhile, the CPU time and egui's repaint causes |
 | `quit` | close (scripts also stop after 600 s) |
@@ -387,6 +404,21 @@ and 62 ms of CPU in 5 s (one snapshot and its 0.25 s ease, the status
 bar's seconds tick); paused, 1 frame and 0 ms in 5 s. No errors, no
 toasts.
 
+### Live check (M3 gate)
+
+Same PC and adapter (not connected), the release build, `--live` with
+`wait-snapshot 2 30; log; idle 5; log; wait-snapshot 4 30; log; pause on;
+wait 1; idle 5; log; quit` (about 20 s): 4 snapshots, none from the
+cache, no notes, no errors, no toasts; 7 networks / 7 access points (4 on
+2.4 GHz, 3 on 5 GHz; netsh lists 7 as well), so the ring shows the 2.4 and
+5 GHz sectors only (outer radius 230 pt at 1360 × 840, 7 hills); 24
+history samples in 7 series. Frame CPU p50 0.35 ms, p95 0.58 ms. Running,
+36 frames and 78 ms of CPU in 5 s (a snapshot with its eases, the layout
+move, the scan pulse and the graph's slide); paused, 1 frame and one
+15.6 ms timer tick in 5 s. `airring-cli --advice --json` once: verdict
+`not_connected`; 2.4 GHz 5 candidates at 20 MHz (2 of the 1/5/9/13 plan,
+1 for limited clients), 5 GHz 5 candidates at 80 MHz (4 DFS), no 6 GHz.
+
 ## Architecture
 
 | Module | Role |
@@ -394,9 +426,9 @@ toasts.
 | `main.rs` | arguments, `--cli` routing, panic note, window options |
 | `app/` | state and frame loop (`mod.rs`), the scan loop (`monitor.rs`), actions (`apply.rs`), ring and history glue, harness glue, headless frame tests |
 | `model.rs` | `AirView`: the airspace from the engine's events; filter, sort, grouping, counts |
-| `ring/` | the channel ring (placeholder behind the M3 contract) |
+| `ring/` | the channel ring: `layout`, `geometry`, `mesh`, `labels`, `paint`, `tooltip` |
 | `ap_table.rs` | the access point table |
-| `history_view.rs`, `advice_view.rs` | the graph and the advice card (placeholders behind contracts) |
+| `history_view.rs`, `advice_view.rs` | the signal history graph and the channel advice card |
 | `panels.rs` | toolbar, settings popup, left panel, status bar, status screens, About |
 | `actions.rs` | `Action` and the shared access point menu |
 | `dialogs.rs` | confirmation, label dialog, toasts |

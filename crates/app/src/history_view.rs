@@ -11,7 +11,8 @@
 //!   relative time ("−2 min").
 //! * **Quality bands.** Very faint tints behind the lines: good (≥ −60
 //!   dBm), fair (−60…−70, untinted), weak (−70…−75) and poor (< −75), in
-//!   the table's signal colors, named at the right edge.
+//!   the table's signal colors, named in a gutter right of the plot, so
+//!   no line ever crosses a word (a narrow graph leaves the words out).
 //! * **Lines.** One per series in the color the app gives (the ring's and
 //!   the table's); samples further apart than `gap_ms` (stale or missing
 //!   scans) break the line, a lone sample is a dot. The focused line (the
@@ -37,7 +38,6 @@
 //! are requested only while it moves), which reads as smooth scrolling.
 //! While paused nothing moves: the graph shows what was heard.
 
-use airring_core::Lang;
 use airring_core::Mac;
 use airring_core::history::{History, Sample};
 use eframe::egui::{
@@ -350,9 +350,16 @@ pub fn show(ui: &mut Ui, inp: &HistoryInput<'_>) -> HistoryOutput {
         );
     }
     let legend = Rect::from_min_max(pos2(graph.left(), graph.bottom() - LEGEND_H), graph.max);
+    // The quality words' gutter, while the plot keeps room for the lines.
+    let gutter = quality_gutter(ui, inp.tr);
+    let gutter = if graph.width() - 44.0 - gutter >= MIN_PLOT_W_WORDS {
+        gutter
+    } else {
+        0.0
+    };
     let plot = Rect::from_min_max(
         pos2(graph.left() + 34.0, graph.top() + 8.0),
-        pos2(graph.right() - 10.0, legend.top() - 20.0),
+        pos2(graph.right() - 10.0 - gutter, legend.top() - 20.0),
     );
     if plot.width() < 40.0 || plot.height() < 24.0 {
         return out;
@@ -367,7 +374,7 @@ pub fn show(ui: &mut Ui, inp: &HistoryInput<'_>) -> HistoryOutput {
     // The crosshair's time label takes the place of the tick labels
     // next to it.
     let cross_x = resp.hover_pos().filter(|p| plot.contains(*p)).map(|p| p.x);
-    axes(&painter, plot, tm, cross_x, inp);
+    axes(&painter, plot, tm, cross_x, gutter > 0.0, inp);
 
     if inp.now_ms == 0 || inp.series.is_empty() {
         let text = if inp.now_ms == 0 {
@@ -477,30 +484,55 @@ pub fn show(ui: &mut Ui, inp: &HistoryInput<'_>) -> HistoryOutput {
     out
 }
 
-/// Grid, quality bands, labels.
+/// The narrowest plot that still gives the quality words a gutter.
+const MIN_PLOT_W_WORDS: f32 = 220.0;
+/// The quality words' font.
+fn word_font() -> FontId {
+    FontId::proportional(10.0)
+}
+
+/// The width of the gutter right of the plot for the quality words: the
+/// widest word plus its gap.
+fn quality_gutter(ui: &Ui, tr: Tr) -> f32 {
+    [Quality::Good, Quality::Fair, Quality::Weak, Quality::Poor]
+        .into_iter()
+        .map(|q| {
+            ui.painter()
+                .layout_no_wrap(quality_word(tr, q).to_string(), word_font(), Color32::WHITE)
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max)
+        + 8.0
+}
+
+/// Grid, quality bands (named in the gutter when `words`), labels.
 fn axes(
     painter: &egui::Painter,
     plot: Rect,
     tm: TimeMap,
     cross_x: Option<f32>,
+    words: bool,
     inp: &HistoryInput<'_>,
 ) {
     let pal = inp.pal;
     let tr = inp.tr;
-    // Quality bands.
+    // Quality bands; each word beside its band, left of the plot's edge
+    // in the gutter, where no line reaches.
     let band = |hi: f32, lo: f32, level: i32, alpha: f32, word: &str| {
         let r = Rect::from_x_y_ranges(plot.x_range(), y_of(plot, hi)..=y_of(plot, lo));
+        let c = colors::signal_color(level, pal.dark);
         if alpha > 0.0 {
-            let c = colors::signal_color(level, pal.dark);
             painter.rect_filled(r, 0.0, c.gamma_multiply(alpha));
         }
-        if r.height() > 14.0 {
+        if words && r.height() > 11.0 {
+            let tint = colors::mix(pal.text_faint, c, 0.45);
             painter.text(
-                pos2(plot.right() - 4.0, r.top() + 2.0),
-                Align2::RIGHT_TOP,
+                pos2(plot.right() + 6.0, r.center().y),
+                Align2::LEFT_CENTER,
                 word,
-                FontId::proportional(10.0),
-                pal.text_faint.gamma_multiply(0.8),
+                word_font(),
+                tint,
             );
         }
     };
@@ -995,9 +1027,19 @@ fn legend_chips(ui: &Ui, area: Rect, inp: &HistoryInput<'_>) -> LegendOut {
     out
 }
 
+/// The smallest size of the walk readout's big number, pt.
+const WALK_BIG_MIN: f32 = 26.0;
+/// Heights of the walk readout's lines under the big number: the quality
+/// word, the detail ("5 GHz · 44 · 80 MHz") and min / average / max.
+const WALK_WORD_H: f32 = 26.0;
+const WALK_DETAIL_H: f32 = 17.0;
+const WALK_SPREAD_H: f32 = 14.0;
+
 /// The walk readout: the latest level of the selected (else connected,
 /// else first) line, big, with its quality and the window's spread.
-fn walk_readout(ui: &Ui, painter: &egui::Painter, block: Rect, inp: &HistoryInput<'_>) {
+///
+/// Returns whether the min / average / max line was drawn.
+fn walk_readout(ui: &Ui, painter: &egui::Painter, block: Rect, inp: &HistoryInput<'_>) -> bool {
     let pal = inp.pal;
     let tr = inp.tr;
     let target = inp
@@ -1020,7 +1062,7 @@ fn walk_readout(ui: &Ui, painter: &egui::Painter, block: Rect, inp: &HistoryInpu
             FontId::proportional(13.0),
             pal.text_dim,
         );
-        return;
+        return false;
     };
     let last = inp.history.last(se.bssid);
     let h = inner.height();
@@ -1044,7 +1086,7 @@ fn walk_readout(ui: &Ui, painter: &egui::Painter, block: Rect, inp: &HistoryInpu
             FontId::proportional(12.5),
             pal.text_dim,
         );
-        return;
+        return false;
     };
     let stale = v.t_ms + inp.gap_ms < inp.now_ms;
     let color = if stale {
@@ -1052,9 +1094,24 @@ fn walk_readout(ui: &Ui, painter: &egui::Painter, block: Rect, inp: &HistoryInpu
     } else {
         colors::signal_color(v.rssi_dbm, pal.dark)
     };
-    // The big number scales with the room.
-    let big = (h * 0.42).clamp(26.0, 76.0);
-    let num = painter.layout_no_wrap(minus(&v.rssi_dbm.to_string()), theme::semibold(big), color);
+    // The big number scales with the room, and gives way so the lines
+    // under it (quality word, detail, min / average / max) still fit.
+    let value = minus(&v.rssi_dbm.to_string());
+    let mut big = (h * 0.42).clamp(WALK_BIG_MIN, 76.0);
+    let mut num = painter.layout_no_wrap(value.clone(), theme::semibold(big), color);
+    let below = WALK_WORD_H
+        + if se.detail.is_empty() {
+            0.0
+        } else {
+            WALK_DETAIL_H
+        }
+        + WALK_SPREAD_H;
+    let room = inner.bottom() - y - below;
+    if num.size().y * 0.95 > room && big > WALK_BIG_MIN {
+        let per_pt = num.size().y / big;
+        big = (room / (0.95 * per_pt)).floor().clamp(WALK_BIG_MIN, big);
+        num = painter.layout_no_wrap(value, theme::semibold(big), color);
+    }
     let unit = painter.layout_no_wrap(
         dbm_unit(tr),
         FontId::proportional((big * 0.3).max(12.0)),
@@ -1074,11 +1131,7 @@ fn walk_readout(ui: &Ui, painter: &egui::Painter, block: Rect, inp: &HistoryInpu
     // Quality word (or how long it has not been heard).
     let word = if stale {
         let secs = (inp.now_ms.saturating_sub(v.t_ms) / 1000) as i64;
-        if tr.lang == Lang::Uk {
-            format!("не чути вже {}", tr.ago_short(secs))
-        } else {
-            format!("not heard for {}", tr.ago_short(secs))
-        }
+        tr.not_heard_for(secs)
     } else {
         quality_word(tr, quality(v.rssi_dbm)).to_string()
     };
@@ -1095,7 +1148,7 @@ fn walk_readout(ui: &Ui, painter: &egui::Painter, block: Rect, inp: &HistoryInpu
             g,
             color,
         );
-        y += 26.0;
+        y += WALK_WORD_H;
     }
     // Detail and the spread over the window.
     if !se.detail.is_empty() && y + 14.0 <= inner.bottom() {
@@ -1113,22 +1166,16 @@ fn walk_readout(ui: &Ui, painter: &egui::Painter, block: Rect, inp: &HistoryInpu
             FontId::proportional(11.5),
             pal.text_dim,
         );
-        y += 17.0;
+        y += WALK_DETAIL_H;
     }
     if let Some(st) = inp.history.stats(se.bssid, inp.now_ms, inp.window_ms)
         && st.count > 1
-        && y + 14.0 <= inner.bottom()
+        && y + WALK_SPREAD_H <= inner.bottom()
     {
-        let (mn, av, mx) = if tr.lang == Lang::Uk {
-            ("мін", "сер", "макс")
-        } else {
-            ("min", "avg", "max")
-        };
-        let text = format!(
-            "{mn} {} · {av} {} · {mx} {}",
-            minus(&st.min_dbm.to_string()),
-            minus(&(st.avg_dbm.round() as i32).to_string()),
-            minus(&st.max_dbm.to_string())
+        let text = tr.spread(
+            &minus(&st.min_dbm.to_string()),
+            &minus(&(st.avg_dbm.round() as i32).to_string()),
+            &minus(&st.max_dbm.to_string()),
         );
         let t = widgets::fit_text(ui, &text, &FontId::proportional(11.0), inner.width(), false);
         painter.text(
@@ -1138,12 +1185,15 @@ fn walk_readout(ui: &Ui, painter: &egui::Painter, block: Rect, inp: &HistoryInpu
             FontId::proportional(11.0),
             pal.text_faint,
         );
+        return true;
     }
+    false
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use airring_core::Lang;
     use eframe::egui::{Context, RawInput};
 
     fn s(t: u64, v: i32) -> Sample {
@@ -1393,6 +1443,44 @@ mod tests {
         render(&ctx, &inp, vec2(520.0, 90.0), Some(chip));
         let (out, _) = render(&ctx, &inp, vec2(520.0, 90.0), Some(chip));
         assert_eq!(out.hovered, Some(series[2].bssid));
+    }
+
+    #[test]
+    fn walk_mode_keeps_min_average_max_in_view() {
+        // The default history panel gives the readout about 160 pt; the
+        // big number gives way so the spread line stays (the 120 pt
+        // minimum panel may drop it).
+        let ctx = Context::default();
+        let pal = theme::pal(false);
+        let (h, series) = fixture(2);
+        for lang in [Lang::En, Lang::Uk] {
+            let inp = HistoryInput {
+                history: &h,
+                series: &series,
+                now_ms: 720_000,
+                window_ms: 300_000,
+                gap_ms: 17_000,
+                selected: None,
+                hovered: None,
+                walk: true,
+                pins_full: false,
+                pal: &pal,
+                tr: Tr::new(lang),
+            };
+            for height in (140..=420).step_by(20) {
+                let mut shown = false;
+                let raw = RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 500.0))),
+                    ..RawInput::default()
+                };
+                let mut o = ctx.run_ui(raw, |ui| {
+                    let block = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, height as f32));
+                    shown = walk_readout(ui, ui.painter(), block, &inp);
+                });
+                o.textures_delta.clear();
+                assert!(shown, "{lang:?} at {height} pt");
+            }
+        }
     }
 
     #[test]

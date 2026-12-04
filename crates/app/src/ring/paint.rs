@@ -111,7 +111,7 @@ pub fn track(
     }
     // Hairlines between the sub-bands of a band.
     for i in 1..N_SPANS {
-        if SPANS[i].band != SPANS[i - 1].band || lay.width(i) < 1e-4 {
+        if SPANS[i].band != SPANS[i - 1].band || SPANS[i].piece || lay.width(i) < 1e-4 {
             continue;
         }
         // The previous span with room (a collapsed extra span between two

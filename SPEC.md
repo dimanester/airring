@@ -117,6 +117,14 @@ Reused code drops what AirRing does not need (no sockets, no WinHTTP).
   `transition`, `pmf`, `stale`; BSS Load as stations plus utilization %);
   CSV times are ISO 8601 UTC, JSON times unix seconds via an
   `export::Clock` that maps the engine's monotonic ms to wall time.
+  *M4:* `ssid_hex` is filled whenever the display form is not exact
+  (`text::ssid_display_is_exact`), not only for invalid UTF-8. The
+  display form escapes control, bidi and invisible characters and edge
+  spaces visibly (`\xNN`, `\u{XXXX}`) instead of dropping them, so a
+  padded look-alike never reads like the real name; look-alike letters
+  of other scripts are not detected. `BssSet` holds at most 1024
+  entries (stale ones go first, then the weakest; the connected one
+  stays) and takes at most 4096 observations per merge.
 * `synth`: deterministic demo airspace "apartment building": about 40 BSSs
   on 2.4/5/6 GHz with invented SSIDs, real public OUIs of large vendors plus
   random suffixes and a few locally administered BSSIDs, hidden SSIDs, one
@@ -305,9 +313,11 @@ goes to `docs/screenshots`.
 the same contracts (`crates/app/README.md` has the modules and probes).
 
 * **Ring layout.** Angles run clockwise from 12 o'clock, with a gap
-  there for the level scale. Band shares are fixed, not by MHz: 2.4 / 5 /
-  6 GHz take 32 / 42 / 26 % of the circle (35 / 65 % without the 6 GHz
-  sector; a band chip gives one band the whole circle). Inside a band
+  there for the level scale. Band shares are not by MHz: 6 GHz takes
+  12 % of the circle with one access point (or none, set to Always),
+  more with every further one, up to 40 % (M4; M3 had a fixed 26 %);
+  2.4 and 5 GHz share the rest 35 / 65 % (a band chip gives one band
+  the whole circle). Inside a band
   the sub-bands (5 GHz U-NII-1/2/2e/3, 6 GHz U-NII-5 to 8) share the
   room by activity: an empty one shrinks to a minimum slice (room for
   its first channel number), the rarely used ranges (5 GHz 32 and
@@ -315,7 +325,8 @@ the same contracts (`crates/app/README.md` has the modules and probes).
   0.3 s. The 6 GHz sector shows when the adapter may do 6 GHz or a
   6 GHz BSS is heard (setting Automatic / Always / Never). Level:
   −95 dBm at the inner track, −30 dBm at the edge, `x^0.75` so weak
-  hills stay visible; hills are polar trapezoids with `w/8` flanks.
+  hills stay visible; hills are polar trapezoids with `w/8` flanks,
+  clipped at span joins and band edges (M4).
   Below an outer radius of 130 pt the level scale, the channel numbers
   and the names are left out; names never overlap (polar boxes), and
   the center disc fits its lines to the chord or uses shorter wording.
@@ -327,8 +338,11 @@ the same contracts (`crates/app/README.md` has the modules and probes).
   whole band is open. The verdict says "better" only when the own
   channel is at least 1.5× and 0.25 worse than the best candidate at the
   own width, and keeps it while 1.25× and 0.15 (hysteresis in the view,
-  per connected BSSID). Red score bars start at about two strong
-  neighbors. The card says it is an estimate from what this PC hears.
+  per connected BSSID). The score bars are relative to the band's
+  busiest option, and red only when an option is both 3× the band's
+  quietest and busy (M4; M3 had a fixed scale); when even the quietest
+  option is busy a calm note names the least crowded one. The card says
+  it is an estimate from what this PC hears.
 * **History.** The right edge is the latest snapshot, not the clock;
   the time axis slides to it over 0.45 s. The connected line, up to 8
   pins and the selection, in the ring's colors; gaps longer than three
@@ -345,6 +359,35 @@ the same contracts (`crates/app/README.md` has the modules and probes).
 * Demo states added: `--demo=crowded` (the access points four times over)
   and `--demo=no-6ghz` (no 6 GHz adapter or BSS). The default table is
   600 pt so the ring keeps its scales at 1360 × 840.
+
+*M4:* review and release polish, details in the crate READMEs.
+
+* **App.** The smallest window (820 × 560) keeps the ring at an outer
+  radius of 150 pt: the left panel, the table and the history yield
+  first and get their sizes back with the room. The history's quality
+  words sit in a gutter beside the plot; the walk readout's number
+  shrinks so min / average / max stay in view. The app drains the scan
+  loop's events in `App::logic` too (eframe runs it while the window is
+  minimized) through a bounded queue that drops snapshots when full. A
+  crash note keeps only constant panic messages (a formatted one may
+  quote a network name). Edited settings files with huge lists load in
+  linear time.
+* **Engine and CLI.** A closed output pipe ends the CLI (exit 0 on
+  `BrokenPipe`, 1 on other write errors), every table cell and JSON
+  string is escaped for the terminal, bad arguments are never echoed
+  raw.
+* **Win.** The BSS list copy is capped (4096 entries, 16 KiB of
+  elements each), the notification callback runs inside
+  `catch_unwind`, and every `unsafe` block has its reasoning in
+  `crates/win/README.md` (Security notes).
+* **Release.** README with the location permission, what AirRing does
+  and does not do, FAQ and known limitations; `docs/screenshots` from
+  `--demo` only; CHANGELOG 0.1.0. The release ships `AirRing.exe` only
+  (the CLI is `AirRing.exe --cli`); CI builds and import-checks
+  `airring-cli.exe` too. Microsoft Defender found nothing in a local
+  scan of both 0.1.0 release exes (`crates/app/README.md`, Defender
+  scan), and the redacted live check of the release build passed (same
+  file, Live check (M4 gate)).
 
 ## 2. Tests and measurements
 
@@ -388,7 +431,8 @@ the same contracts (`crates/app/README.md` has the modules and probes).
   after a request. The UI says when the list is from the cache.
 * Drivers that pass partial IEs: width from HT/VHT if HE/EHT missing,
   otherwise 20 MHz with `width_known = false` ("?").
-* SSIDs with control or bidi characters, invalid UTF-8 or zero bytes:
-  sanitized for display, raw bytes kept for export (hex when not UTF-8).
+* SSIDs with control, bidi or invisible characters, invalid UTF-8 or
+  zero bytes: escaped visibly for display (`\xNN`, `\u{XXXX}`), raw
+  bytes kept for export (hex whenever the display form is not exact).
 * Antivirus: no sockets and no packing make PUA flags unlikely; SLSA
   provenance as in LanRing.

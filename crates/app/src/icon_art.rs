@@ -8,14 +8,17 @@
 //! The logo is the app's channel ring in miniature: an outer ring of three
 //! arcs, one per Wi-Fi band (2.4, 5 and 6 GHz, in the band colors of the
 //! ring), around a slate disc with a white Wi-Fi fan (a dot and two arcs
-//! opening upwards). Small sizes keep one fan arc and wider gaps so the
-//! shape stays readable at 16 px. Every pixel is supersampled (8×8) for
+//! opening upwards). Small sizes (16–24 px) draw a bolder fan: one wide,
+//! thick arc, a larger dot, a slightly larger and darker disc for more
+//! contrast, so the Wi-Fi sign stays crisp at 16 px. Every pixel is supersampled (8×8) for
 //! clean anti-aliased edges.
 
 #![allow(dead_code)]
 
 /// Center disc color (slate blue).
 const CENTER: [u8; 3] = [0x3A, 0x48, 0x6B];
+/// The disc of the small sizes: a darker slate, for contrast with the fan.
+const CENTER_SMALL: [u8; 3] = [0x28, 0x33, 0x50];
 /// The Wi-Fi fan inside the disc.
 const FAN: [u8; 3] = [0xF4, 0xF7, 0xFC];
 
@@ -34,12 +37,14 @@ pub fn render(size: u32) -> Vec<u8> {
     let small = size <= 24;
     let style = if small {
         Style {
-            center_r: 0.66,
-            ring: (0.78, 1.0),
+            center_r: 0.70,
+            ring: (0.80, 1.0),
             gap_px: 1.6,
-            arcs: &[(0.62, 0.92)],
-            dot_r: 0.22,
-            fan_y: 0.40,
+            arcs: &[(0.60, 0.98)],
+            dot_r: 0.27,
+            fan_y: 0.48,
+            spread: 1.3,
+            center: CENTER_SMALL,
         }
     } else {
         Style {
@@ -49,6 +54,8 @@ pub fn render(size: u32) -> Vec<u8> {
             arcs: &[(0.40, 0.56), (0.70, 0.86)],
             dot_r: 0.15,
             fan_y: 0.42,
+            spread: 1.0,
+            center: CENTER,
         }
     };
     let half = n as f32 / 2.0;
@@ -95,6 +102,11 @@ struct Style {
     dot_r: f32,
     /// Fan origin below the center, fraction of the disc radius.
     fan_y: f32,
+    /// How wide the fan opens: |x| ≤ spread · (−y) from its origin (1 =
+    /// 45° each side of straight up).
+    spread: f32,
+    /// The disc color.
+    center: [u8; 3],
 }
 
 /// Color of the point `(x, y)` (pixels from the icon center), if covered.
@@ -110,12 +122,12 @@ fn sample(x: f32, y: f32, half: f32, s: &Style) -> Option<[u8; 3]> {
         if d <= s.dot_r {
             return Some(FAN);
         }
-        // Within 45 degrees of straight up from the origin.
-        let up = fy < 0.0 && fx.abs() <= -fy;
+        // Within the fan's opening, straight up from the origin.
+        let up = fy < 0.0 && fx.abs() <= -fy * s.spread;
         if up && s.arcs.iter().any(|&(a, b)| d >= a && d <= b) {
             return Some(FAN);
         }
-        return Some(CENTER);
+        return Some(s.center);
     }
     let (ri, ro) = s.ring;
     if rn < ri || rn > ro {
@@ -148,6 +160,50 @@ mod tests {
             assert_eq!(px[c + 3], 255);
             // The corners are transparent.
             assert_eq!(px[3], 0);
+        }
+    }
+
+    /// With `AIRRING_ICON_DIR` set, writes the icon sizes as PNGs there to
+    /// look at: each size at 1× on a light and a dark background (the
+    /// taskbar's), and 8× (nearest neighbor). Does nothing otherwise.
+    #[test]
+    fn writes_the_icon_sizes_to_look_at() {
+        let Some(dir) = std::env::var_os("AIRRING_ICON_DIR") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(dir);
+        let bgs: [(&str, [u8; 3]); 2] =
+            [("light", [0xF3, 0xF3, 0xF3]), ("dark", [0x20, 0x20, 0x20])];
+        for size in [16u32, 20, 24, 32, 48, 256] {
+            let px = render(size);
+            let n = size as usize;
+            for (name, bg) in bgs {
+                for zoom in [1usize, 8] {
+                    if zoom > 1 && size > 48 {
+                        continue;
+                    }
+                    let m = n * zoom;
+                    let mut img = eframe::egui::ColorImage::filled(
+                        [m + 2 * zoom, m + 2 * zoom],
+                        eframe::egui::Color32::from_rgb(bg[0], bg[1], bg[2]),
+                    );
+                    for y in 0..m {
+                        for x in 0..m {
+                            let i = ((y / zoom) * n + x / zoom) * 4;
+                            let a = f32::from(px[i + 3]) / 255.0;
+                            let mixc = |k: usize| {
+                                (f32::from(px[i + k]) * a + f32::from(bg[k]) * (1.0 - a)).round()
+                                    as u8
+                            };
+                            let w = m + 2 * zoom;
+                            img.pixels[(y + zoom) * w + x + zoom] =
+                                eframe::egui::Color32::from_rgb(mixc(0), mixc(1), mixc(2));
+                        }
+                    }
+                    let file = dir.join(format!("icon-{size}-{name}-x{zoom}.png"));
+                    crate::harness::save_png(&file, &img).expect("write the png");
+                }
+            }
         }
     }
 }

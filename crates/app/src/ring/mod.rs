@@ -133,7 +133,7 @@ struct TrackKey {
     geo: Geometry,
     lay: Layout,
     dark: bool,
-    uk: bool,
+    lang: airring_core::Lang,
     busy: [bool; N_SPANS],
     own: Option<(Band, u16)>,
     ppp: f32,
@@ -150,6 +150,10 @@ struct HillKey {
     dark: bool,
     ppp: f32,
 }
+
+/// What the hills' probe points were found for: the hills as cached and
+/// the table's hover (it decides the hit order).
+type ProbeKey = (HillKey, Option<Mac>);
 
 /// A cached mesh and the shapes over it.
 struct Cached<K> {
@@ -203,6 +207,11 @@ pub struct RingState {
     lay: Option<Layout>,
     track: Option<Cached<TrackKey>>,
     hill_cache: Option<Cached<HillKey>>,
+    /// The hills' probe points (scripted runs only) and what they were
+    /// found for: the hills as cached and the table's hover (the hit
+    /// order). Each point takes a few hit tests, so with a thousand
+    /// hills they are worth keeping between frames.
+    ap_probes: Option<(ProbeKey, Vec<(Mac, Pos2)>)>,
     /// The font atlas' fill ratio at the end of the last frame: a lower
     /// one at the start of a frame means egui cleared the atlas, and the
     /// cached text points into the old one.
@@ -545,7 +554,7 @@ pub fn show(ui: &mut Ui, st: &mut RingState, inp: RingInput<'_>) -> RingOutput {
         geo,
         lay,
         dark: pal.dark,
-        uk: inp.tr.lang == airring_core::Lang::Uk,
+        lang: inp.tr.lang,
         busy,
         own,
         ppp,
@@ -596,6 +605,7 @@ pub fn show(ui: &mut Ui, st: &mut RingState, inp: RingInput<'_>) -> RingOutput {
         ppp,
     };
     let fresh = animating || st.hill_cache.as_ref().is_none_or(|c| c.key != hkey);
+    let probe_key = (hkey.clone(), table_hover);
     if fresh {
         let started = Instant::now();
         let order = order_items(emph_hover);
@@ -697,9 +707,21 @@ pub fn show(ui: &mut Ui, st: &mut RingState, inp: RingInput<'_>) -> RingOutput {
         center: Some(geo.center),
         ..RingProbes::default()
     };
-    for (i, h) in st.hills.iter().enumerate() {
-        if let Some(p) = probe_point(&geo, &parts[i], |q| hit_at(q) == Some(i)) {
-            probes.aps.push((h.bssid, p));
+    // The hills' points only for scripted runs (`harness::enable_probes`):
+    // each takes up to 21 hit tests.
+    if crate::harness::probes_enabled(ui.ctx()) {
+        let stale = fresh || st.ap_probes.as_ref().is_none_or(|(k, _)| *k != probe_key);
+        if stale {
+            let mut aps = Vec::with_capacity(n_live);
+            for (i, h) in st.hills.iter().enumerate() {
+                if let Some(p) = probe_point(&geo, &parts[i], |q| hit_at(q) == Some(i)) {
+                    aps.push((h.bssid, p));
+                }
+            }
+            st.ap_probes = Some((probe_key, aps));
+        }
+        if let Some((_, aps)) = &st.ap_probes {
+            probes.aps.clone_from(aps);
         }
     }
     for band in Band::ALL {

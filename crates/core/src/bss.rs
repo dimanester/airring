@@ -12,6 +12,16 @@
 //!   has not been heard for `stale_ms` (default [`DEFAULT_STALE_MS`]).
 //!   Iteration is in ascending BSSID order.
 //!
+//! Bounds: the BSSIDs come from the air, and a beacon flood (thousands of
+//! fake networks with random BSSIDs) or a crowd of hotspots with
+//! randomized addresses must not grow the set without limit. One merge
+//! looks at most at [`MAX_OBSERVATIONS`] entries (the connected one
+//! always), and the set keeps at most `max_entries` (default
+//! [`DEFAULT_MAX_ENTRIES`]): beyond that the stale entries go first
+//! (longest unheard first), then the weakest fresh ones; the connected
+//! entry is never dropped. Evicted BSSIDs are reported like aged ones in
+//! [`MergeReport::dropped`].
+//!
 //! Physical AP grouping: one radio usually serves several SSIDs (main,
 //! guest, IoT, mesh backhaul) with BSSIDs derived from one base address,
 //! and a dual- or tri-band AP numbers its radios the same way. Two BSSIDs
@@ -21,6 +31,13 @@
 //! stable across scans and does not depend on which members are present.
 //! Two unrelated APs share a group only if their addresses differ in
 //! nothing but those bits, which random NIC numbering makes rare.
+
+// Radio and OS data pass through here: no indexing, unwrap or expect
+// outside the tests.
+#![cfg_attr(
+    not(test),
+    deny(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)
+)]
 
 use std::collections::BTreeMap;
 
@@ -42,6 +59,14 @@ pub const CAP_PRIVACY: u16 = 0x0010;
 
 /// Longest SSID kept, bytes (802.11 limit).
 pub const MAX_SSID_LEN: usize = 32;
+
+/// Default most entries of a [`BssSet`] (see the module docs). Busy
+/// places show a few hundred access points; more is a flood.
+pub const DEFAULT_MAX_ENTRIES: usize = 1024;
+
+/// Most observations one [`BssSet::merge`] parses (the connected one is
+/// always taken). Parsing costs a few microseconds each.
+pub const MAX_OBSERVATIONS: usize = 4096;
 
 /// `DOT11_PHY_TYPE` values reported by Windows (`dot11_phy_type_*`).
 pub mod phy {
@@ -360,9 +385,14 @@ pub struct MergeReport {
     pub rejected: usize,
     /// Entries that just became stale.
     pub went_stale: usize,
-    /// BSSIDs dropped for being stale longer than `stale_ms` (the engine
-    /// forgets their history).
+    /// BSSIDs dropped for being stale longer than `stale_ms`, or evicted
+    /// by the entry cap (the engine forgets their history).
     pub dropped: Vec<Mac>,
+    /// Observations not looked at because the scan listed more than
+    /// [`MAX_OBSERVATIONS`].
+    pub ignored: usize,
+    /// Entries evicted by the cap (`max_entries`), also in `dropped`.
+    pub evicted: usize,
 }
 
 /// A physical AP: the BSSIDs of one [`ApGroupId`].
@@ -382,6 +412,7 @@ pub struct ApGroup {
 pub struct BssSet {
     entries: BTreeMap<Mac, Bss>,
     stale_ms: u64,
+    max_entries: usize,
 }
 
 impl Default for BssSet {
@@ -401,7 +432,18 @@ impl BssSet {
         BssSet {
             entries: BTreeMap::new(),
             stale_ms,
+            max_entries: DEFAULT_MAX_ENTRIES,
         }
+    }
+
+    /// The entry cap (see the module docs).
+    pub fn max_entries(&self) -> usize {
+        self.max_entries
+    }
+
+    /// Changes the entry cap (at least 1; applies at the next merge).
+    pub fn set_max_entries(&mut self, max_entries: usize) {
+        self.max_entries = max_entries.max(1);
     }
 
     /// The stale age, ms.
@@ -425,10 +467,18 @@ impl BssSet {
     /// probe response, so the name would flicker between scans. A name
     /// once seen is kept while the newer observations of the same BSSID
     /// are hidden, and `hidden` stays set once seen.
+    ///
+    /// Bounds: see the module docs ([`MAX_OBSERVATIONS`], `max_entries`).
     pub fn merge(&mut self, observations: &[Observation], now_ms: u64) -> MergeReport {
         let mut report = MergeReport::default();
         let mut fresh: BTreeMap<Mac, Bss> = BTreeMap::new();
-        for obs in observations {
+        let taken = observations
+            .iter()
+            .enumerate()
+            .filter(|&(i, o)| i < MAX_OBSERVATIONS || o.connected)
+            .map(|(_, o)| o);
+        report.ignored = observations.len().saturating_sub(MAX_OBSERVATIONS);
+        for obs in taken {
             let Some(b) = Bss::from_observation(obs) else {
                 report.rejected += 1;
                 continue;
@@ -475,7 +525,39 @@ impl BssSet {
             }
             keep
         });
+        self.evict_over_cap(&mut report);
         report
+    }
+
+    /// Applies `max_entries`: drops stale entries first (longest unheard
+    /// first), then the weakest fresh ones; never the connected one.
+    fn evict_over_cap(&mut self, report: &mut MergeReport) {
+        let excess = self.entries.len().saturating_sub(self.max_entries);
+        if excess == 0 {
+            return;
+        }
+        // Lowest key goes first: stale before fresh, then the older (stale)
+        // or the weaker (fresh) entry, then the BSSID for a stable order.
+        let mut order: Vec<(bool, u64, i32, Mac)> = self
+            .entries
+            .values()
+            .filter(|b| !b.connected)
+            .map(|b| (!b.stale, b.last_seen_ms, b.rssi_dbm, b.bssid))
+            .collect();
+        order.sort_unstable_by(|a, b| {
+            a.0.cmp(&b.0).then(if a.0 {
+                // Both fresh: weaker first.
+                a.2.cmp(&b.2).then(a.3.cmp(&b.3))
+            } else {
+                // Both stale: longest unheard first.
+                a.1.cmp(&b.1).then(a.3.cmp(&b.3))
+            })
+        });
+        for (_, _, _, mac) in order.into_iter().take(excess) {
+            self.entries.remove(&mac);
+            report.dropped.push(mac);
+            report.evicted += 1;
+        }
     }
 
     /// Removes every entry.

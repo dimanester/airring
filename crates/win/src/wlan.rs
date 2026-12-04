@@ -36,6 +36,13 @@
 //! and tested on every target; off Windows [`Client::open`] returns
 //! [`io::ErrorKind::Unsupported`], so no other method can be reached.
 
+// Radio and OS data pass through here: no indexing, unwrap or expect
+// outside the tests.
+#![cfg_attr(
+    not(test),
+    deny(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)
+)]
+
 use std::fmt;
 use std::io;
 use std::str::FromStr;
@@ -648,6 +655,14 @@ mod off {
 const MAX_RATES: usize = 126;
 /// Largest SSID.
 const MAX_SSID: usize = 32;
+/// Most entries [`parse_bss_list`] copies from one list. Windows lists
+/// what the adapter heard; a beacon flood must not turn one read into an
+/// unbounded copy (the model caps its set further).
+pub const MAX_LIST_ENTRIES: usize = 4096;
+/// Most IE bytes copied per entry. A management frame body is a few KiB
+/// at most; with [`MAX_LIST_ENTRIES`] this bounds one copy to 64 MiB
+/// whatever the offsets and sizes in the list say.
+pub const MAX_IE_BYTES: usize = 16 * 1024;
 
 fn rd_bytes<const N: usize>(buf: &[u8], at: usize) -> Option<[u8; N]> {
     buf.get(at..at.checked_add(N)?)?.try_into().ok()
@@ -676,15 +691,18 @@ fn rd_u64(buf: &[u8], at: usize) -> Option<u64> {
 ///
 /// `buf` is the whole allocation, `dwTotalSize` bytes; the header's own
 /// `dwTotalSize` is ignored in favour of `buf.len()`. Entries that do not
-/// fit in `buf` are dropped; an IE range that does not lie inside `buf`
-/// gives an empty `ie` with [`RawBss::ie_out_of_bounds`] set. Never
-/// panics; the work is linear in `buf.len()`.
+/// fit in `buf` are dropped, and at most [`MAX_LIST_ENTRIES`] are read;
+/// an IE range that does not lie inside `buf` gives an empty `ie` with
+/// [`RawBss::ie_out_of_bounds`] set, and an IE blob longer than
+/// [`MAX_IE_BYTES`] is cut to that length (the element parser treats the
+/// cut like any truncated blob). Never panics; the work and the copy are
+/// linear in `buf.len()` and bounded by the two caps.
 pub fn parse_bss_list(buf: &[u8]) -> Vec<RawBss> {
     let Some(count) = rd_u32(buf, 4) else {
         return Vec::new();
     };
     let fits = buf.len().saturating_sub(BSS_LIST_HEADER) / BSS_ENTRY_SIZE;
-    let count = (count as usize).min(fits);
+    let count = (count as usize).min(fits).min(MAX_LIST_ENTRIES);
     let mut out = Vec::with_capacity(count);
     for i in 0..count {
         let start = BSS_LIST_HEADER + i * BSS_ENTRY_SIZE;
@@ -714,7 +732,7 @@ fn parse_entry(buf: &[u8], start: usize) -> Option<RawBss> {
             .checked_add(ie_off)
             .and_then(|lo| Some(lo..lo.checked_add(ie_size)?));
         match range.and_then(|r| buf.get(r)) {
-            Some(blob) => (blob.to_vec(), false),
+            Some(blob) => (blob.get(..MAX_IE_BYTES).unwrap_or(blob).to_vec(), false),
             None => (Vec::new(), true),
         }
     };
@@ -949,6 +967,8 @@ mod imp {
     /// Upper bound for a BSS list allocation we are willing to read
     /// (thousands of entries with full IEs stay far below it).
     const MAX_LIST_BYTES: usize = 64 << 20;
+    /// Most interfaces read from `WlanEnumInterfaces`.
+    const MAX_INTERFACES: usize = 64;
 
     // The portable parser's layout must match the Windows struct.
     const _: () = {
@@ -1079,32 +1099,50 @@ mod imp {
     }
 
     /// The notification callback (runs on a WLAN service thread pool
-    /// thread). Maps the code and sends; nothing else.
+    /// thread, possibly on several at once). Maps the code and sends;
+    /// nothing else: no lock, no allocation beyond the channel's, no
+    /// blocking (the channel is unbounded; the backend's forwarding thread
+    /// drains it into a bounded queue).
+    ///
+    /// No panic may cross this FFI boundary. Nothing in the body panics
+    /// (a `match`, field copies, `Instant::now` and `Sender::send`, whose
+    /// error is ignored); `catch_unwind` makes that hold even if it
+    /// changes. (The release build aborts on panic anyway, and since Rust
+    /// 1.81 unwinding out of an `extern "system"` function aborts too:
+    /// this only keeps a debug or test process alive.)
     unsafe extern "system" fn callback(data: *mut L2_NOTIFICATION_DATA, ctx: *mut c_void) {
         let at = Instant::now();
         if data.is_null() || ctx.is_null() {
             return;
         }
-        // SAFETY: the service passes a valid notification for the call.
+        // SAFETY: the service passes a notification that is valid for the
+        // duration of the call; it is copied out unaligned, so the
+        // pointer's alignment does not matter.
         let n = unsafe { ptr::read_unaligned(data) };
         if n.NotificationSource != WLAN_NOTIFICATION_SOURCE_ACM {
             return;
         }
         let reason = if n.dwDataSize >= 4 && !n.pData.is_null() {
-            // SAFETY: the payload has at least 4 readable bytes.
+            // SAFETY: `pData` points to `dwDataSize` (≥ 4) readable bytes
+            // for the duration of the call; read unaligned.
             Some(unsafe { ptr::read_unaligned(n.pData.cast::<u32>()) })
         } else {
             None
         };
-        let event = WlanEvent {
-            at,
-            iface: from_win_guid(&n.InterfaceGuid),
-            kind: EventKind::from_acm(n.NotificationCode, reason),
-        };
-        // SAFETY: `ctx` is the boxed Sender registered in `open`, alive
-        // until the registration is removed (see Client's docs).
+        // SAFETY: `ctx` is the `Box<Sender<WlanEvent>>` registered in
+        // `open`. `close` frees it only after `WlanRegisterNotification
+        // (NONE)` or `WlanCloseHandle` returned, and both wait for a
+        // callback in progress, so it is alive here. `Sender` is `Sync`,
+        // so concurrent callbacks may share it.
         let tx = unsafe { &*ctx.cast::<Sender<WlanEvent>>() };
-        let _ = tx.send(event);
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let event = WlanEvent {
+                at,
+                iface: from_win_guid(&n.InterfaceGuid),
+                kind: EventKind::from_acm(n.NotificationCode, reason),
+            };
+            let _ = tx.send(event);
+        }));
     }
 
     pub(super) fn interfaces(c: &Client) -> io::Result<Vec<Interface>> {
@@ -1115,13 +1153,22 @@ mod imp {
         if list.is_null() {
             return Ok(Vec::new());
         }
-        // SAFETY: the service returned a list header.
+        // SAFETY: on success `list` points to a WLAN_INTERFACE_INFO_LIST
+        // allocated by the service, readable until `_mem` frees it; the
+        // field is read through a raw place (no reference) and unaligned.
         let count = unsafe { ptr::addr_of!((*list).dwNumberOfItems).read_unaligned() } as usize;
-        // SAFETY: as above; the array starts at InterfaceInfo.
+        // SAFETY: as above; `addr_of!` only computes the address of the
+        // variable-length array that follows the header.
         let first = unsafe { ptr::addr_of!((*list).InterfaceInfo) }.cast::<WLAN_INTERFACE_INFO>();
-        let mut out = Vec::with_capacity(count.min(64));
+        // The structure has no size field: the API contract is that it
+        // holds `dwNumberOfItems` entries. A machine has a handful of
+        // Wi-Fi interfaces; more than MAX_INTERFACES is treated as a
+        // broken reply and read no further.
+        let count = count.min(MAX_INTERFACES);
+        let mut out = Vec::with_capacity(count);
         for i in 0..count {
-            // SAFETY: the list holds `count` entries.
+            // SAFETY: the list holds `dwNumberOfItems` ≥ `count` entries
+            // (API contract, see above); copied out unaligned.
             let info = unsafe { ptr::read_unaligned(first.add(i)) };
             out.push(Interface {
                 guid: from_win_guid(&info.InterfaceGuid),
@@ -1143,7 +1190,9 @@ mod imp {
                 "WlanGetInterfaceCapability returned no data",
             ));
         }
-        // SAFETY: the service returned a full WLAN_INTERFACE_CAPABILITY.
+        // SAFETY: on success the service returns a whole
+        // WLAN_INTERFACE_CAPABILITY (plain integers and arrays, no invalid
+        // bit patterns), readable until `_mem` frees it; copied unaligned.
         let cap = unsafe { ptr::read_unaligned(cap) };
         let n = (cap.dwNumberOfSupportedPhys as usize).min(cap.dot11PhyTypes.len());
         let phy_types: Vec<Phy> = cap
@@ -1186,7 +1235,9 @@ mod imp {
         if list.is_null() || !copy {
             return Ok(Vec::new());
         }
-        // SAFETY: the service returned a list header.
+        // SAFETY: on success `list` points to a WLAN_BSS_LIST allocated by
+        // the service, readable until `_mem` frees it; the header field is
+        // read through a raw place, unaligned.
         let total = unsafe { ptr::addr_of!((*list).dwTotalSize).read_unaligned() } as usize;
         if !(BSS_LIST_HEADER..=MAX_LIST_BYTES).contains(&total) {
             return Err(io::Error::other(format!(
@@ -1194,8 +1245,12 @@ mod imp {
             )));
         }
         // SAFETY: `dwTotalSize` is the size of the allocation the service
-        // returned, readable until WlanFreeMemory (`_mem`); the slice
-        // does not outlive it.
+        // returned (API contract), all of it initialized and readable until
+        // WlanFreeMemory (`_mem`, dropped after the slice's last use); `u8`
+        // has no alignment requirement; `total` ≤ 64 MiB < isize::MAX.
+        // Everything inside is parsed by the bounds-checked portable
+        // `parse_bss_list`, which also checks every entry and IE range
+        // against `total`.
         let bytes = unsafe { std::slice::from_raw_parts(list.cast::<u8>(), total) };
         Ok(parse_bss_list(bytes))
     }
@@ -1481,9 +1536,14 @@ mod tests {
         set_u32(&mut many, 4, u32::MAX);
         assert_eq!(parse_bss_list(&many).len(), 3);
         assert!(parse_bss_list(&[]).is_empty());
-        // A cheap deterministic mutation pass over the whole buffer.
+        // A cheap deterministic mutation pass over the whole buffer
+        // (`AIRRING_FUZZ_SCALE` multiplies the count, as in core).
+        let scale: usize = std::env::var("AIRRING_FUZZ_SCALE")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1);
         let mut seed = 0x9e37_79b9_7f4a_7c15u64;
-        for _ in 0..20_000 {
+        for _ in 0..20_000 * scale {
             seed ^= seed << 13;
             seed ^= seed >> 7;
             seed ^= seed << 17;
@@ -1492,6 +1552,39 @@ mod tests {
             m[at] = (seed >> 32) as u8;
             let cut = ((seed >> 40) as usize) % (m.len() + 1);
             let _ = parse_bss_list(&m[..cut]);
+        }
+    }
+
+    #[test]
+    fn entry_count_and_ie_size_are_capped() {
+        // More entries than the cap, all in bounds.
+        let mut b = ListBuilder::new();
+        for _ in 0..MAX_LIST_ENTRIES + 3 {
+            b.entry(b"f", 1, 2_412_000, -60, &[], &[]);
+        }
+        assert_eq!(parse_bss_list(&b.build()).len(), MAX_LIST_ENTRIES);
+        // Two entries whose IE ranges both cover a large blob: each copy is
+        // cut to MAX_IE_BYTES.
+        let mut b = ListBuilder::new();
+        b.entry(b"a", 1, 2_412_000, -60, &[], &vec![0xdd; MAX_IE_BYTES * 2]);
+        b.entry(b"b", 1, 2_412_000, -60, &[], &[0, 0]);
+        let mut buf = b.build();
+        let second_span = (buf.len() - BSS_LIST_HEADER - BSS_ENTRY_SIZE) as u32;
+        set_u32(
+            &mut buf,
+            BSS_LIST_HEADER + BSS_ENTRY_SIZE + off::IE_OFFSET,
+            0,
+        );
+        set_u32(
+            &mut buf,
+            BSS_LIST_HEADER + BSS_ENTRY_SIZE + off::IE_SIZE,
+            second_span,
+        );
+        let l = parse_bss_list(&buf);
+        assert_eq!(l.len(), 2);
+        for e in &l {
+            assert_eq!(e.ie.len(), MAX_IE_BYTES);
+            assert!(!e.ie_out_of_bounds);
         }
     }
 

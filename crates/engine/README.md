@@ -81,8 +81,14 @@ thread finishes on its own).
 
 ### Resources
 
-One thread; the BSS set holds what the adapter heard within `stale_ms`;
-the event channel holds 64 events. A snapshot that finds it full is
+One thread; the BSS set holds what the adapter heard within `stale_ms`,
+at most 1024 entries (`core::bss::DEFAULT_MAX_ENTRIES`; one merge parses
+at most 4096 observations, the connected one always): under a beacon
+flood or a crowd of randomized hotspot addresses the stale entries go
+first, then the weakest fresh ones, never the connected one, so every
+snapshot (a copy of the set) stays bounded as well. The Windows list
+read itself is capped at 4096 entries and 16 KiB of IEs each
+(`airring-win`). The event channel holds 64 events. A snapshot that finds it full is
 dropped (the next one carries the whole state anyway); the rare state
 events wait for room, polling every 10 ms, and give up as soon as `stop`
 is called (a shared flag, seen without a trip through the command queue),
@@ -160,11 +166,22 @@ airring.exe --cli ...
   security (`WPA2/WPA3-Personal` for transition modes), generation. A
   header line names the interface, the time (UTC) and the counts per band.
   Columns are padded by terminal width: East Asian wide characters and
-  emoji count two columns, combining marks none (a small built-in table;
-  bidi controls and zero-width characters are already stripped from
-  SSIDs by `text::ssid_display`). Right-to-left SSIDs are printed in
-  logical order; a terminal that applies the bidi algorithm may still
-  show such a cell reordered, but it stays in its column.
+  emoji count two columns, combining marks none (a small built-in table).
+  Right-to-left SSIDs are printed in logical order; a terminal that
+  applies the bidi algorithm may still show such a cell reordered, but
+  it stays in its column.
+* Output safety: SSIDs come escaped from `text::ssid_display` (control,
+  bidi and invisible characters as `\x1B` / `\u{202E}`), WPS names
+  sanitized; on top of that every table cell, the header and the notes
+  go through `cli::terminal_safe` and every JSON text through
+  `cli::json_terminal_safe` (DEL, C1, bidi and zero-width characters as
+  `\uXXXX`; serde escapes the C0 controls), so no terminal escape
+  sequence reaches the terminal raw, whatever its source (the OS's
+  adapter description included). Values echoed in usage errors are
+  escaped the same way. The CSV guards formula cells (core `export`).
+* A closed report stream (`airring-cli --watch 5 | head`) ends the run
+  at the next write with exit code 0; another write error ends it with
+  1 and a message. There is no `print!` (it panics on a closed pipe).
 * `--json`: core `export::to_json` (schema 1) with `notes`
   (`ScanTimedOut`, `ScanFailed:0x…`, `NoScan`, `FromCache`); pretty for
   one round, one compact object per line with `--watch`. `--csv`: core
@@ -207,7 +224,13 @@ attaches to the parent console (in the app crate) and calls `run_cli`.
   that stops reading while every round sends a note, and `drop` of the
   handle still ending the thread within 0.5 s; the CLI in every format
   over that junk; table alignment with CJK, Arabic, hidden and invalid
-  UTF-8 SSIDs).
+  UTF-8 SSIDs); `tests/hostile.rs` (terminal escapes, bidi and invisible
+  characters in SSIDs, WPS names and the adapter description through
+  every format and `--list-interfaces`, nothing raw reaches the output;
+  a report stream that closes after a few bytes ends `--watch` and the
+  one-shot formats with 0 and no further writes, another write error
+  with 1; huge, negative, unknown and out-of-range arguments are usage
+  errors that do not echo raw text).
 * Windows host, read-only, `AIRRING_WIN_FIXED=1`, output reduced to
   aggregates before looking at it:
   `cargo run --release --target x86_64-pc-windows-gnu -p airring-engine

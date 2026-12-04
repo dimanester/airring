@@ -36,7 +36,9 @@ mappings) are tested on Linux.
   fit in the allocation are dropped; an IE range
   (`entry offset + ulIeOffset + ulIeSize`) outside it gives an empty `ie`
   and `ie_out_of_bounds = true`. SSID length is clamped to 32, the rate set
-  to 126 values (`uRateSetLength` is in bytes).
+  to 126 values (`uRateSetLength` is in bytes). At most 4096 entries
+  (`MAX_LIST_ENTRIES`) and 16 KiB of IEs per entry (`MAX_IE_BYTES`) are
+  copied, so one read copies at most 64 MiB whatever the list says.
 * **Notifications.** `Client::open_with_events(tx)` registers
   `WLAN_NOTIFICATION_SOURCE_ACM`. The callback runs on a WLAN service
   thread-pool thread, takes `Instant::now()`, maps the code (and the
@@ -62,13 +64,48 @@ mappings) are tested on Linux.
 * **GUIDs** are `Guid([u8; 16])` in text byte order and print like netsh
   (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`).
 
+## Security notes
+
+What is `unsafe` here and why it is sound (M4 review). Everything else in
+the workspace is safe Rust: `airring-core` and `airring-engine` are
+`#![forbid(unsafe_code)]`; the app's few blocks (console attach, the
+time zone, the shell thread's message loop, the fatal message box) are
+plain FFI calls with local buffers. The radio data that crosses these
+blocks is copied out first and parsed in safe code.
+
+| where | what | why it is sound |
+|---|---|---|
+| `wlan::imp::open` / `close` | `WlanOpenHandle`, `WlanRegisterNotification` with a boxed `Sender` as context, `WlanCloseHandle` | the handle lives in `Client`, which is not `Clone`; `Drop` closes it exactly once and nothing uses it afterwards (drop needs ownership). The context box is freed only after unregistering (`WLAN_NOTIFICATION_SOURCE_NONE`) or closing succeeded, and both calls are documented to wait for a callback in progress; if both fail the box is leaked, never freed under a callback. A failed registration drops the half-built `Client`, which runs the same path. |
+| `wlan::imp::callback` | the notification callback on WLAN service threads | null checks first; `L2_NOTIFICATION_DATA` and the 4-byte reason are copied with `read_unaligned`, and the reason only when `dwDataSize ≥ 4`. The context is used as `&Sender` (`Sender` is `Sync`; concurrent callbacks share it). The body maps a code and calls `send` (unbounded, never blocks; a closed receiver is ignored): no lock, no wait. It cannot panic, and runs inside `catch_unwind` all the same, so no unwind crosses the FFI boundary. |
+| `wlan::imp::bss_list` | `WlanGetNetworkBssList`, the list read as `&[u8]` | the slice covers exactly `dwTotalSize` bytes of the service's allocation (rejected below 8 B or above 64 MiB) and lives shorter than the `WlanMem` guard that frees it. `u8` needs no alignment. All parsing is the portable `parse_bss_list`: `get`-based reads, entry and IE ranges checked with `checked_add` against the slice, counts capped (see above); it is fuzzed on Linux. |
+| `wlan::imp::interfaces`, `capability`, `query`, `current_connection` | `WlanEnumInterfaces`, `WlanGetInterfaceCapability`, `WlanQueryInterface` | every returned buffer is owned by a `WlanMem` guard, so `WlanFreeMemory` runs on every path, early returns and errors included. Fields are read with `addr_of!` + `read_unaligned` (no references to possibly unaligned data). `WLAN_INTERFACE_INFO_LIST` has no size field: its `dwNumberOfItems` is trusted per the API contract and capped at 64. Query results are read only when the returned size covers the type (`WLAN_CONNECTION_ATTRIBUTES`, 4-byte values); all these structs are integers and arrays without invalid bit patterns. SSID lengths are clamped to 32. |
+| `Client: Send + Sync` | the raw handle and context pointer | the WLAN API allows one handle from any thread; the context is touched only by the callback (shared `&Sender`) and by `Drop`. |
+| `console` | `SetConsoleCtrlHandler` with a static `extern "system"` handler | the handler only touches statics (an `AtomicBool`, a `Mutex<Option<Box<dyn Fn>>>`); the CLI's callback only sets an `AtomicBool`. |
+| `shell` | `ShellExecuteExW`, the clipboard (`GlobalAlloc`/`GlobalLock`/`SetClipboardData`) | the strings are NUL-terminated UTF-16 that outlive the call. `open_url` takes only `http(s)://` URLs and `open_settings_page` only `ms-settings:` plus `[A-Za-z0-9-]`, both without whitespace, quotes or controls; the app passes only constants (`Action::OpenUrl(&'static str)`, `ms-settings:privacy-location`), so no radio or user text reaches the shell. The clipboard memory is freed on every failure path and owned by the system after success. |
+| `com`, `process`, `sys` | `CoInitializeEx`, token and language queries, `SetErrorMode`, `from_wide_ptr` | balanced init/uninit; out-pointers to locals; `from_wide_ptr` is `unsafe fn` with its contract documented. |
+
+Read-only by construction: the only `Wlan*` calls are those listed in
+the design notes. `WlanConnect`, `WlanDisconnect`, `WlanSetInterface`,
+the profile functions and `WlanGetProfile` are not imported (the
+crate's `windows-sys` items are named one by one). Nothing opens a
+socket: `scripts/check-exe-imports.sh` fails a build whose exe imports
+`ws2_32`, `wininet`, `winhttp`, `dnsapi`, `iphlpapi` and the like, and CI
+runs it on `airring.exe` and `airring-cli.exe`.
+
+Untrusted text: SSIDs reach the screen, the terminal and files only
+through `airring_core::text::ssid_display` (control, bidi and invisible
+characters escaped as `\xNN` / `\u{…}`, so neither a terminal escape
+nor a look-alike padded with invisible characters gets through), WPS
+names through `sanitize_name`; the CLI escapes every table cell and its
+JSON once more, and the CSV export guards formulas.
+
 ## Tests
 
 * Linux and Windows unit tests (`cargo test -p airring-win`): synthetic
   `WLAN_BSS_LIST` buffers (fields, SSID/rate clamping, IE ranges past the
-  end and overflowing offsets, every truncation length, 20k random
-  mutations), GUID parsing, code mappings, URL and Settings-URI
-  validation.
+  end and overflowing offsets, every truncation length, the entry and IE
+  caps, 20k random mutations times `AIRRING_FUZZ_SCALE`), GUID parsing,
+  code mappings, URL and Settings-URI validation.
 * Windows host, `tests/w1_wlan.rs` (run with `AIRRING_WIN_FIXED=1`):
   always: interfaces vs `netsh wlan show interfaces` (GUID sets), PHY
   types, `bss_list` is `Ok` or `PermissionDenied` with bounded entries and

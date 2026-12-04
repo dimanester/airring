@@ -7,15 +7,18 @@
 //! angle intervals, contiguous inside the band, so the mapping is
 //! piecewise linear, monotonic and continuous within a band.
 //!
-//! * **Band shares.** 2.4 GHz always gets a fair share (32 % of the usable
-//!   circle with 6 GHz, 35 % without) although it is narrow in MHz; 5 GHz
-//!   takes 42 % (65 % without 6 GHz), 6 GHz 26 %. A band chip shows one
-//!   band on the whole circle.
+//! * **Band shares.** 6 GHz takes a share that follows its activity
+//!   ([`six_share`]): [`SIX_MIN`] of the usable circle when it holds one
+//!   access point (or none, with the setting on Always), growing towards
+//!   [`SIX_MAX`] the busier it is next to the other two bands. 2.4 and
+//!   5 GHz share the rest 35 : 65, so 2.4 GHz keeps a fair share although
+//!   it is narrow in MHz. A band chip shows one band on the whole circle.
 //! * **Spans.** 5 GHz is split into its sub-bands (U-NII-1 36–48, U-NII-2
 //!   52–64, U-NII-2e 100–144, U-NII-3 149–177) and 6 GHz into U-NII-5 to
-//!   U-NII-8; the rarely used ranges (5 GHz channel 32, channels 68–96,
-//!   2.4 GHz channel 14) are *extra* spans that take no room unless an
-//!   access point uses them.
+//!   U-NII-8, with the wide U-NII-5 (500 MHz) in three 160 MHz pieces so
+//!   its empty parts fold away too; the rarely used ranges (5 GHz channel
+//!   32, channels 68–96, 2.4 GHz channel 14) are *extra* spans that take
+//!   no room unless an access point uses them.
 //! * **Activity.** A band where nothing is heard maps its spans by MHz.
 //!   Otherwise a span without access points shrinks to a minimum slice
 //!   ([`MIN_SLICE`] of the band, enough for its first channel number), and
@@ -45,6 +48,13 @@ pub const LAYOUT_SECS: f32 = 0.3;
 pub const MIN_SLICE: f32 = 0.05;
 /// Room per 20 MHz of a busy span, in "access points".
 const ROOM_PER_CHANNEL: f32 = 0.5;
+/// The share of the usable circle 6 GHz takes with one access point (or
+/// none, when the setting says Always).
+pub const SIX_MIN: f32 = 0.12;
+/// The most 6 GHz takes, however busy.
+pub const SIX_MAX: f32 = 0.40;
+/// 2.4 GHz's part of what 2.4 and 5 GHz share.
+const SHARE_2_4: f32 = 0.35;
 
 /// Whether a span always shows or only when used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,14 +74,33 @@ pub struct SpanDef {
     /// Upper edge, MHz.
     pub hi: u32,
     pub kind: SpanKind,
+    /// The span continues the previous one's sub-band (a piece of
+    /// U-NII-5): no hairline between them.
+    pub piece: bool,
 }
 
 const fn span(band: Band, lo: u32, hi: u32, kind: SpanKind) -> SpanDef {
-    SpanDef { band, lo, hi, kind }
+    SpanDef {
+        band,
+        lo,
+        hi,
+        kind,
+        piece: false,
+    }
+}
+
+const fn piece(band: Band, lo: u32, hi: u32) -> SpanDef {
+    SpanDef {
+        band,
+        lo,
+        hi,
+        kind: SpanKind::Main,
+        piece: true,
+    }
 }
 
 /// Number of spans.
-pub const N_SPANS: usize = 12;
+pub const N_SPANS: usize = 14;
 
 /// Every span, ascending by frequency (and so by angle).
 pub const SPANS: [SpanDef; N_SPANS] = [
@@ -86,8 +115,11 @@ pub const SPANS: [SpanDef; N_SPANS] = [
     span(Band::G5, 5330, 5490, SpanKind::Extra),
     span(Band::G5, 5490, 5730, SpanKind::Main),
     span(Band::G5, 5730, 5895, SpanKind::Main),
-    // 6 GHz: U-NII-5 to U-NII-8.
-    span(Band::G6, 5925, 6425, SpanKind::Main),
+    // 6 GHz: U-NII-5 in three 160 MHz pieces (channels 1–29, 33–61,
+    // 65–93), then U-NII-6 to U-NII-8.
+    span(Band::G6, 5925, 6105, SpanKind::Main),
+    piece(Band::G6, 6105, 6265),
+    piece(Band::G6, 6265, 6425),
     span(Band::G6, 6425, 6525, SpanKind::Main),
     span(Band::G6, 6525, 6875, SpanKind::Main),
     span(Band::G6, 6875, 7125, SpanKind::Main),
@@ -163,18 +195,44 @@ pub struct Layout {
     pub spans: [(f32, f32); N_SPANS],
 }
 
+/// The share of the usable circle 6 GHz takes next to other bands:
+/// [`SIX_MIN`] with one access point or none, then growing with every
+/// further one, the faster the quieter the other bands are (half way to
+/// [`SIX_MAX`] at a quarter of their access points), so a lone 6 GHz
+/// network does not take a quarter of the ring and a busy 6 GHz band
+/// gets room for its hills.
+pub fn six_share(act: &Activity) -> f32 {
+    let load = |band: Band| -> f32 {
+        SPANS
+            .iter()
+            .zip(act.load.iter())
+            .filter(|(s, _)| s.band == band)
+            .map(|(_, l)| l)
+            .sum()
+    };
+    let six = load(Band::G6);
+    let others = load(Band::G2_4) + load(Band::G5);
+    let more = (six - 1.0).max(0.0);
+    let half = (others / 4.0).max(2.0);
+    SIX_MIN + (SIX_MAX - SIX_MIN) * more / (more + half)
+}
+
 /// Angle shares of the visible bands (2.4, 5, 6 GHz order).
-fn shares(bands: [bool; 3]) -> [f32; 3] {
-    match bands {
-        [true, true, true] => [0.32, 0.42, 0.26],
-        [true, true, false] => [0.35, 0.65, 0.0],
-        [true, false, true] => [0.5, 0.0, 0.5],
-        [false, true, true] => [0.0, 0.6, 0.4],
-        [a, b, c] => [
+fn shares(act: &Activity, bands: [bool; 3]) -> [f32; 3] {
+    let [a, b, c] = bands;
+    if u8::from(a) + u8::from(b) + u8::from(c) == 1 {
+        return [
             f32::from(u8::from(a)),
             f32::from(u8::from(b)),
             f32::from(u8::from(c)),
-        ],
+        ];
+    }
+    let six = if c { six_share(act) } else { 0.0 };
+    let rest = 1.0 - six;
+    match (a, b) {
+        (true, true) => [rest * SHARE_2_4, rest * (1.0 - SHARE_2_4), six],
+        (true, false) => [rest, 0.0, six],
+        _ => [0.0, rest, six],
     }
 }
 
@@ -189,7 +247,7 @@ impl Layout {
         };
         let n = bands.iter().filter(|&&b| b).count();
         let usable = TAU - TOP_GAP - BAND_GAP * (n as f32 - 1.0);
-        let share = shares(bands);
+        let share = shares(act, bands);
         let mut spans = [(0.0, 0.0); N_SPANS];
         let mut a = TOP_GAP * 0.5;
         let mut placed = 0;
@@ -298,6 +356,37 @@ impl Layout {
             .find(|s| s.band == band)
             .map_or(r.hi_mhz, |s| s.hi);
         self.angle_of(mhz.clamp(lo as f32, hi as f32))
+    }
+
+    /// The index of the span of `band` that holds the spectrum just
+    /// above `mhz` (`above`) or just below it.
+    fn span_of(band: Band, mhz: f32, above: bool) -> Option<usize> {
+        SPANS.iter().position(|s| {
+            let (lo, hi) = (s.lo as f32, s.hi as f32);
+            s.band == band
+                && if above {
+                    lo <= mhz && mhz < hi
+                } else {
+                    lo < mhz && mhz <= hi
+                }
+        })
+    }
+
+    /// The edges (MHz) of the span of `band` that holds the spectrum just
+    /// above `mhz` (`above`) or just below it.
+    pub fn span_edges(&self, band: Band, mhz: f32, above: bool) -> Option<(f32, f32)> {
+        let s = SPANS[Self::span_of(band, mhz, above)?];
+        Some((s.lo as f32, s.hi as f32))
+    }
+
+    /// Radians per MHz of the span that holds the spectrum just above
+    /// `mhz` (`above`) or just below it, in `band`; `None` when the band
+    /// is not shown or `mhz` is outside it.
+    #[cfg(test)]
+    pub fn scale_at(&self, band: Band, mhz: f32, above: bool) -> Option<f32> {
+        self.sector(band)?;
+        let i = Self::span_of(band, mhz, above)?;
+        Some(self.width(i) / (SPANS[i].hi - SPANS[i].lo) as f32)
     }
 
     /// The span at an angle (with width), if any.

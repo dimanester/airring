@@ -8,7 +8,7 @@ use airring_core::types::Band;
 use airring_engine::{Event, Note};
 use eframe::egui::{self, Context, Event as UiEvent, Key, Modifiers, Pos2, RawInput, Rect, vec2};
 
-use super::{App, DemoMode, Options};
+use super::{App, DemoMode, LEFT_NARROW, Options, RING_R_MIN, TABLE_NARROW};
 use crate::actions::{Action, CopyWhat, ExportFormat};
 use crate::model::Status;
 use crate::model::tests::{demo_snapshot, iface};
@@ -444,6 +444,55 @@ fn a_small_window_keeps_the_panel_widths() {
 }
 
 #[test]
+fn the_smallest_window_keeps_a_usable_ring() {
+    for lang in ["en", "uk"] {
+        let mut r = Rig::new(820.0, 560.0);
+        r.app.settings.language = if lang == "uk" {
+            LangPref::Uk
+        } else {
+            LangPref::En
+        };
+        r.snapshot(6_000);
+        r.frames(3);
+        // The panels yield first: the ring keeps a usable outer radius
+        // with its scales.
+        let geo = crate::ring::Geometry::new(r.app.ring_rect);
+        assert!(geo.r_out >= RING_R_MIN - 0.5, "{lang}: {geo:?}");
+        assert!(geo.scale, "{lang}");
+        assert!(r.app.panel_w.0 >= LEFT_NARROW - 0.5, "{:?}", r.app.panel_w);
+        assert!(r.app.panel_w.1 >= TABLE_NARROW - 0.5, "{:?}", r.app.panel_w);
+        assert!(r.app.panel_h >= *crate::settings::HISTORY_HEIGHT.start() - 0.5);
+        // The table still shows the name, the channel and the signal.
+        let cols: Vec<_> = crate::ap_table::layout(&r.app.settings, r.app.panel_w.1 - 20.0)
+            .into_iter()
+            .map(|c| c.0)
+            .collect();
+        for c in [Column::Ssid, Column::Channel, Column::Signal] {
+            assert!(cols.contains(&c), "{c:?} {cols:?}");
+        }
+        let total: f32 = crate::ap_table::layout(&r.app.settings, r.app.panel_w.1 - 20.0)
+            .iter()
+            .map(|c| c.1)
+            .sum();
+        assert!(total <= r.app.panel_w.1 - 20.0 + 0.5, "{total}");
+        // The preferences stay for a larger window.
+        assert_eq!(r.app.settings.left_width, 248.0);
+        assert_eq!(r.app.settings.table_width, crate::settings::TABLE_DEFAULT);
+        assert_eq!(
+            r.app.settings.history_height,
+            crate::settings::HISTORY_DEFAULT
+        );
+        // The default window keeps its layout: the table at 600 pt and a
+        // ring of 230 pt.
+        r.size = vec2(1360.0, 840.0);
+        r.frames(3);
+        assert_eq!(r.app.panel_w.1, crate::settings::TABLE_DEFAULT);
+        let geo = crate::ring::Geometry::new(r.app.ring_rect);
+        assert!((geo.r_out - 230.0).abs() < 1.0, "{geo:?}");
+    }
+}
+
+#[test]
 fn an_empty_filter_exports_nothing() {
     let mut r = Rig::new(1360.0, 840.0);
     r.snapshot(6_000);
@@ -688,6 +737,95 @@ fn odd_and_crowded_airspaces_render() {
         .apply(Event::Snapshot(snapshot_of(2, 12_000, &[])), r.time);
     render_everywhere(&mut r);
     assert!(r.app.view.rows().is_empty());
+}
+
+/// The engine's cap on the merged set (`core::bss::DEFAULT_MAX_ENTRIES`,
+/// 1024): a full set renders, and in a release build (`cargo test
+/// --release`) a snapshot's frame (the ring's mesh rebuilt) and a resting
+/// frame stay within budget, for a user (no harness) and for a scripted
+/// run (the ring's probe points, cached between frames). Prints the
+/// timings.
+#[test]
+fn a_full_set_of_access_points_stays_fast() {
+    let air = airring_core::synth::demo_airspace(crate::model::DEMO_SEED);
+    let base = air.observations(6_000);
+    let n = airring_core::bss::DEFAULT_MAX_ENTRIES as u32;
+    let crowd = |t_rssi: i32| -> Vec<_> {
+        (0..n)
+            .map(|k| {
+                let mut o = base[k as usize % base.len()].clone();
+                o.bssid = [0x02, 0xBB, 0, 0, (k >> 8) as u8, k as u8];
+                o.connected = k == 0;
+                o.rssi_dbm = (o.rssi_dbm - (k % 23) as i32 + t_rssi).clamp(-94, -30);
+                o
+            })
+            .collect()
+    };
+    for scripted in [false, true] {
+        let mut r = if scripted {
+            Rig::new(1360.0, 840.0)
+        } else {
+            Rig::with(
+                1360.0,
+                840.0,
+                Options {
+                    demo: Some(DemoMode::Normal),
+                    script: None,
+                    keep_state: false,
+                    no_monitor: true,
+                    live: false,
+                },
+            )
+        };
+        r.app.view.apply(
+            Event::Started {
+                interfaces: vec![iface("a")],
+                active: iface("a"),
+            },
+            r.time,
+        );
+        let mut snap_ms = Vec::new();
+        let mut rest_ms = Vec::new();
+        for round in 0..4u64 {
+            let obs = crowd(round as i32 % 3 - 1);
+            r.app.view.apply(
+                Event::Snapshot(snapshot_of(round + 1, 6_000 + round * 2_000, &obs)),
+                r.time,
+            );
+            let t = std::time::Instant::now();
+            r.frames(1);
+            snap_ms.push(t.elapsed().as_secs_f64() * 1e3);
+            // Past the eases and the 0.6 s scan pulse: resting frames.
+            r.frames(8);
+            let t = std::time::Instant::now();
+            r.frames(5);
+            rest_ms.push(t.elapsed().as_secs_f64() * 1e3 / 5.0);
+        }
+        assert_eq!(r.app.view.rows().len(), n as usize);
+        let stats = r.app.ring.stats();
+        assert!(
+            stats["arcs"].as_u64().unwrap_or(0) >= u64::from(n),
+            "{stats}"
+        );
+        if let Some(h) = &r.app.harness {
+            let resolve = h.resolver.as_ref().expect("ring probes");
+            assert!(resolve("ap:0").is_some() && resolve("ap:1023").is_some());
+        }
+        eprintln!(
+            "{n} access points, scripted {scripted}: snapshot frame {snap_ms:.1?} ms, \
+             resting frame {rest_ms:.1?} ms, mesh {:.1} ms",
+            stats["mesh_ms"].as_f64().unwrap_or(0.0)
+        );
+        render_everywhere(&mut r);
+        if !cfg!(debug_assertions) {
+            // A snapshot comes every 2 s at most; a frame of 150 ms after
+            // it is a hitch, not a freeze. Resting frames stay smooth.
+            let worst = snap_ms.iter().skip(1).copied().fold(0.0, f64::max);
+            let rest = rest_ms.iter().copied().fold(0.0, f64::max);
+            assert!(worst < 150.0, "snapshot frame {worst:.1} ms");
+            assert!(rest < 16.0, "resting frame {rest:.1} ms");
+        }
+    }
 }
 
 #[test]

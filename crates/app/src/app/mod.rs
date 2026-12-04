@@ -183,8 +183,27 @@ struct IdleWindow {
     causes: Vec<String>,
 }
 
-/// The narrowest the ring gets beside a resizable table (points).
-const RING_MIN: f32 = 300.0;
+/// The outer radius the ring keeps in the smallest window (points): the
+/// panels around it yield first.
+pub(crate) const RING_R_MIN: f32 = 150.0;
+/// The room the ring keeps in both directions: [`RING_R_MIN`] plus the
+/// band rims and names outside it.
+pub(crate) const RING_MIN: f32 = 2.0 * (RING_R_MIN + crate::ring::geometry::OUTSIDE);
+/// The narrowest the left panel gets when the window is too small for
+/// its usual minimum next to the ring.
+pub(crate) const LEFT_NARROW: f32 = 200.0;
+/// The narrowest the table gets when the window is too small for its
+/// usual minimum next to the ring (Network, Channel and a compact
+/// Signal column).
+pub(crate) const TABLE_NARROW: f32 = 268.0;
+
+/// The largest size a panel may take next to the ring: `room` (what is
+/// left after the ring's [`RING_MIN`]) within `usual`, but never below
+/// `narrow`. Returns the size range for the panel.
+fn yielding_range(usual: std::ops::RangeInclusive<f32>, narrow: f32, room: f32) -> (f32, f32) {
+    let max = room.min(*usual.end()).max(narrow);
+    (usual.start().min(max), max)
+}
 
 /// Key of the filter cache: view serial, query, band chip, "show stale",
 /// prefs serial (hidden list and labels).
@@ -273,6 +292,9 @@ pub struct App {
     /// The widths the left panel and the table were shown at last frame
     /// (0 = not shown yet).
     panel_w: (f32, f32),
+    /// The height the history panel was shown at last frame (0 = not
+    /// shown yet).
+    panel_h: f32,
     shell_tx: Sender<(ShellCall, std::io::Result<()>)>,
     shell_rx: Receiver<(ShellCall, std::io::Result<()>)>,
 }
@@ -369,6 +391,7 @@ impl App {
             title: String::new(),
             popup_was_open: false,
             panel_w: (0.0, 0.0),
+            panel_h: 0.0,
             shell_tx,
             shell_rx,
             script_mode,
@@ -686,6 +709,13 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// Runs before every `ui` and also while the window is minimized or
+    /// hidden (eframe then runs no `ui`): the scan loop's events keep
+    /// being applied, so the history has no hole and nothing queues up.
+    fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.poll_monitor(ctx);
+    }
+
     fn raw_input_hook(&mut self, _ctx: &Context, raw: &mut egui::RawInput) {
         let now = self.now();
         let snapshots = self.view.snapshots;
@@ -883,15 +913,18 @@ impl eframe::App for App {
                     age: &age,
                     empty_text,
                 };
-                // The ring keeps at least RING_MIN beside the table.
-                let max_w = (ui.available_width() - RING_MIN)
-                    .min(win_w * 0.7)
-                    .clamp(*settings::TABLE_WIDTH.start(), *settings::TABLE_WIDTH.end());
+                // The ring keeps at least RING_MIN beside the table; in a
+                // small window the table yields down to TABLE_NARROW.
+                let (min_w, max_w) = yielding_range(
+                    settings::TABLE_WIDTH,
+                    TABLE_NARROW,
+                    (ui.available_width() - RING_MIN).min(win_w * 0.7),
+                );
                 let mut panel = egui::Panel::right("table")
                     .frame(Frame::new().inner_margin(egui::Margin::symmetric(8, 4)))
                     .resizable(true)
                     .default_size(settings.table_width)
-                    .size_range(*settings::TABLE_WIDTH.start()..=max_w);
+                    .size_range(min_w..=max_w);
                 if let Some(w) = table.want_width.take()
                     && w > settings.table_width
                 {
@@ -1036,7 +1069,20 @@ impl App {
             legend_more,
             advice,
         };
-        let max_w = (win_w * 0.26).clamp(220.0, 360.0);
+        // About a quarter of the window; in a small window it yields to
+        // the ring (with the table at its narrowest beside it).
+        let table = if self.settings.right_panel {
+            TABLE_NARROW
+        } else {
+            0.0
+        };
+        let (min_w, max_w) = yielding_range(
+            settings::LEFT_WIDTH,
+            LEFT_NARROW,
+            (win_w * 0.26)
+                .max(*settings::LEFT_WIDTH.start())
+                .min(win_w - RING_MIN - table),
+        );
         let mut panel = egui::Panel::left("left")
             .frame(
                 Frame::new()
@@ -1046,7 +1092,7 @@ impl App {
             .show_separator_line(false)
             .resizable(true)
             .default_size(self.settings.left_width)
-            .size_range(*settings::LEFT_WIDTH.start()..=max_w);
+            .size_range(min_w..=max_w);
         if let Some(w) = restore_width(self.settings.left_width, self.panel_w.0, max_w) {
             panel = panel.exact_size(w);
         }

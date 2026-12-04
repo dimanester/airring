@@ -24,9 +24,20 @@
 //! service stopped, the interface not found, no result); 2 usage; 3
 //! location consent denied (with the Settings hint on stderr); 130
 //! interrupted by Ctrl+C (what was printed stays).
+//!
+//! Output safety: radio texts arrive already escaped (`text::ssid_display`)
+//! or sanitized (WPS names); every table cell and header also goes
+//! through [`terminal_safe`], so no control character (ESC, CR, BEL, …),
+//! bidi control or line separator ever reaches the terminal raw, whatever
+//! its source (the OS's adapter description included). A report stream
+//! that is closed (`airring-cli --watch 5 | head`) ends the run with
+//! exit code 0; any other write error with 1. Nothing here panics on
+//! output: there is no `print!`.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
-use std::io::Write;
+use std::fmt::Write as _;
+use std::io::{self, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
@@ -307,7 +318,7 @@ fn number(name: &str, v: &str, min: u64, max: u64) -> Result<u64, String> {
 
 /// A user string cut for an error message.
 fn shorten(s: &str) -> String {
-    let mut out: String = s.chars().filter(|c| !c.is_control()).take(60).collect();
+    let mut out: String = terminal_safe(s).chars().take(60).collect();
     if s.chars().count() > 60 {
         out.push('…');
     }
@@ -340,7 +351,8 @@ pub fn run_cli(args: &[String]) -> i32 {
     let cmd = match parse_args(args) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("airring: {e}\n(see airring-cli --help)");
+            // Not `eprintln!`: it panics when stderr is a closed pipe.
+            let _ = writeln!(io::stderr(), "airring: {e}\n(see airring-cli --help)");
             return EXIT_USAGE;
         }
     };
@@ -369,8 +381,30 @@ pub fn run_cli(args: &[String]) -> i32 {
         wall_ms: system_wall_ms,
     };
     let code = execute(cmd, backend, &mut io);
-    let _ = io.out.flush();
-    code
+    match io.out.flush() {
+        Err(e) if code == EXIT_OK => output_failed(&e, io.err),
+        _ => code,
+    }
+}
+
+/// The exit code after a failed write of the report: a closed pipe
+/// (`| head`) is a normal end; anything else is reported and fails.
+fn output_failed(e: &io::Error, err: &mut dyn Write) -> i32 {
+    if e.kind() == io::ErrorKind::BrokenPipe {
+        EXIT_OK
+    } else {
+        let _ = writeln!(err, "airring: cannot write the output: {e}");
+        EXIT_FAILED
+    }
+}
+
+/// Writes the whole report text; [`output_failed`] decides the exit code
+/// of an error.
+fn emit(io: &mut CliIo<'_>, text: &str) -> Result<(), i32> {
+    io.out
+        .write_all(text.as_bytes())
+        .and_then(|()| io.out.flush())
+        .map_err(|e| output_failed(&e, io.err))
 }
 
 /// [`run_cli`] over a given backend with explicit streams (tests). `--demo`
@@ -387,13 +421,9 @@ pub fn run_cli_with(args: &[String], backend: Box<dyn Backend>, io: &mut CliIo<'
 
 fn execute(cmd: Command, backend: Box<dyn Backend>, io: &mut CliIo<'_>) -> i32 {
     match cmd {
-        Command::Help => {
-            let _ = io.out.write_all(USAGE.as_bytes());
-            EXIT_OK
-        }
+        Command::Help => emit(io, USAGE).map_or_else(|c| c, |()| EXIT_OK),
         Command::Version => {
-            let _ = writeln!(io.out, "airring {VERSION}");
-            EXIT_OK
+            emit(io, &format!("airring {VERSION}\n")).map_or_else(|c| c, |()| EXIT_OK)
         }
         Command::ListInterfaces { json, .. } => list_interfaces(backend, json, io),
         Command::Scan(a) => scan(&a, backend, io),
@@ -446,9 +476,9 @@ fn list_interfaces(mut backend: Box<dyn Backend>, json: bool, io: &mut CliIo<'_>
                 location_consent: c,
             })
             .collect();
-        let text = serde_json::to_string_pretty(&v).unwrap_or_else(|_| "[]".into());
-        let _ = writeln!(io.out, "{text}");
-        return EXIT_OK;
+        let mut text = serde_json::to_string_pretty(&v).unwrap_or_else(|_| "[]".into());
+        text.push('\n');
+        return emit(io, &json_terminal_safe(&text)).map_or_else(|c| c, |()| EXIT_OK);
     }
     let mut rows = vec![[
         "#".to_string(),
@@ -468,7 +498,9 @@ fn list_interfaces(mut backend: Box<dyn Backend>, json: bool, io: &mut CliIo<'_>
             (*c).into(),
         ]);
     }
-    let _ = io.out.write_all(table(&rows).as_bytes());
+    if let Err(code) = emit(io, &table(&rows)) {
+        return code;
+    }
     if consent.contains(&"denied") {
         let _ = writeln!(io.err, "{CONSENT_HINT}");
     }
@@ -581,15 +613,20 @@ fn scan(a: &ScanArgs, mut backend: Box<dyn Backend>, io: &mut CliIo<'_>) -> i32 
             Event::Started { active, .. } => r.iface = active.description,
             Event::Snapshot(s) => {
                 if r.due(&s) {
-                    r.print(&s, io);
-                    let _ = io.out.flush();
+                    if let Err(code) = r.print(&s, io) {
+                        break code;
+                    }
                     if a.watch.is_none() || a.count.is_some_and(|c| r.printed >= c) {
                         break EXIT_OK;
                     }
                 }
             }
             Event::Note(n) => {
-                let _ = writeln!(io.err, "airring: note: {}", note_text(&n, wait_s));
+                let _ = writeln!(
+                    io.err,
+                    "airring: note: {}",
+                    terminal_safe(&note_text(&n, wait_s))
+                );
             }
             Event::ConsentDenied => {
                 let _ = writeln!(io.err, "airring: {CONSENT_HINT}");
@@ -682,7 +719,8 @@ impl Report<'_> {
         }
     }
 
-    fn print(&mut self, s: &Snapshot, io: &mut CliIo<'_>) {
+    /// Writes one report; `Err` carries the exit code of a failed write.
+    fn print(&mut self, s: &Snapshot, io: &mut CliIo<'_>) -> Result<(), i32> {
         let first = self.printed == 0;
         let watch = self.a.watch.is_some();
         let text = match (self.a.format, self.a.advice) {
@@ -695,14 +733,14 @@ impl Report<'_> {
                 };
                 let mut text = text.unwrap_or_else(|_| "{}".into());
                 text.push('\n');
-                text
+                json_terminal_safe(&text).into_owned()
             }
             (Format::Json, false) => {
                 let rows = self.rows(s);
                 let doc = export::to_json(&self.meta(s), rows);
                 let mut doc = if watch { minify(&doc) } else { doc };
                 doc.push('\n');
-                doc
+                json_terminal_safe(&doc).into_owned()
             }
             (Format::Csv, _) => {
                 let csv = export::to_csv(self.rows(s), self.clock(s.at_ms));
@@ -730,9 +768,10 @@ impl Report<'_> {
                 t
             }
         };
-        let _ = io.out.write_all(text.as_bytes());
+        emit(io, &text)?;
         self.printed += 1;
         self.last_at = Some(s.at_ms);
+        Ok(())
     }
 
     fn header(&self, s: &Snapshot) -> String {
@@ -753,9 +792,9 @@ impl Report<'_> {
         let mut h = format!(
             "{}, {when}: {total} BSSID{} ({})",
             if self.iface.is_empty() {
-                "Wi-Fi"
+                Cow::Borrowed("Wi-Fi")
             } else {
-                &self.iface
+                terminal_safe(&self.iface)
             },
             if total == 1 { "" } else { "s" },
             per_band.join(", ")
@@ -1193,15 +1232,76 @@ fn clip(s: &str, max: usize) -> String {
     out
 }
 
+/// Whether a terminal could act on `c` or a reader be misled by it:
+/// control characters (C0, DEL, C1), bidi controls, zero-width
+/// characters, the line and paragraph separators and the BOM.
+fn unsafe_for_terminal(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{2069}'
+                | '\u{061C}'
+                | '\u{FEFF}'
+        )
+}
+
+/// `s` with every character of [`unsafe_for_terminal`] written as a
+/// visible `\u{XXXX}` escape (borrowed when there is none).
+pub fn terminal_safe(s: &str) -> Cow<'_, str> {
+    if !s.chars().any(unsafe_for_terminal) {
+        return Cow::Borrowed(s);
+    }
+    let mut out = String::with_capacity(s.len() + 8);
+    for c in s.chars() {
+        if unsafe_for_terminal(c) {
+            // Writing into a String cannot fail.
+            let _ = write!(out, "\\u{{{:X}}}", u32::from(c));
+        } else {
+            out.push(c);
+        }
+    }
+    Cow::Owned(out)
+}
+
+/// JSON text with every character of [`unsafe_for_terminal`] that
+/// `serde_json` leaves as it is (DEL, C1 controls, bidi and zero-width
+/// characters; it escapes the C0 controls itself) written as a `\uXXXX`
+/// escape. Outside strings serde's output is ASCII without controls other
+/// than the line breaks of the pretty form, which are kept, so the result
+/// is the same JSON value.
+pub fn json_terminal_safe(json: &str) -> Cow<'_, str> {
+    let bad = |c: char| c != '\n' && unsafe_for_terminal(c);
+    if !json.chars().any(bad) {
+        return Cow::Borrowed(json);
+    }
+    let mut out = String::with_capacity(json.len() + 16);
+    for c in json.chars() {
+        if bad(c) {
+            // Every such character is in the BMP: one \uXXXX escape.
+            let _ = write!(out, "\\u{:04x}", u32::from(c));
+        } else {
+            out.push(c);
+        }
+    }
+    Cow::Owned(out)
+}
+
+/// Aligned columns; every cell goes through [`terminal_safe`].
 fn table<const N: usize>(rows: &[[String; N]]) -> String {
+    let rows: Vec<Vec<Cow<'_, str>>> = rows
+        .iter()
+        .map(|r| r.iter().map(|c| terminal_safe(c)).collect())
+        .collect();
     let mut widths = [0usize; N];
-    for r in rows {
+    for r in &rows {
         for (w, c) in widths.iter_mut().zip(r) {
             *w = (*w).max(display_width(c));
         }
     }
     let mut out = String::new();
-    for r in rows {
+    for r in &rows {
         let mut line = String::new();
         for (i, (c, w)) in r.iter().zip(widths).enumerate() {
             if i > 0 {

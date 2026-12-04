@@ -41,11 +41,14 @@ fn sector_width(l: &Layout, b: Band) -> f32 {
 
 #[test]
 fn band_shares_are_fair_to_2_4_ghz() {
+    // 6 GHz shown with nothing heard there (Always): its minimum, and
+    // 2.4 / 5 GHz share the rest 35 : 65.
     let l = Layout::compute(&Activity::new([true, true, true]));
     let u = usable(3);
-    assert!((sector_width(&l, Band::G2_4) / u - 0.32).abs() < 1e-3);
-    assert!((sector_width(&l, Band::G5) / u - 0.42).abs() < 1e-3);
-    assert!((sector_width(&l, Band::G6) / u - 0.26).abs() < 1e-3);
+    let rest = 1.0 - layout::SIX_MIN;
+    assert!((sector_width(&l, Band::G2_4) / u - 0.35 * rest).abs() < 1e-3);
+    assert!((sector_width(&l, Band::G5) / u - 0.65 * rest).abs() < 1e-3);
+    assert!((sector_width(&l, Band::G6) / u - layout::SIX_MIN).abs() < 1e-3);
     let l = Layout::compute(&Activity::new([true, true, false]));
     let u = usable(2);
     assert!((sector_width(&l, Band::G2_4) / u - 0.35).abs() < 1e-3);
@@ -111,15 +114,71 @@ fn empty_sub_bands_shrink_and_busy_ones_grow() {
     let mut act = Activity::new([true, true, false]);
     act.add(range(2473, 2495), 22);
     assert!(Layout::compute(&act).width(1) > 0.0);
-    // 6 GHz compresses the same way.
+    // 6 GHz compresses the same way, U-NII-5 in 160 MHz pieces: a
+    // 320 MHz access point over the first two leaves the other four at
+    // the minimum.
     let mut act = Activity::new([true, true, true]);
     act.add(range(5945, 6265), 320);
     let l = Layout::compute(&act);
     let w6 = sector_width(&l, Band::G6);
-    for i in 9..12 {
-        assert!((l.width(i) / w6 - MIN_SLICE).abs() < 1e-4);
+    for i in 10..14 {
+        assert!((l.width(i) / w6 - MIN_SLICE).abs() < 1e-4, "{i}");
     }
-    assert!(l.width(8) / w6 > 0.8);
+    assert!((l.width(8) + l.width(9)) / w6 > 0.75);
+    // One 80 MHz access point in the middle piece: that piece takes most
+    // of the sector.
+    let mut act = Activity::new([true, true, true]);
+    act.add(range(6105, 6185), 80);
+    let l = Layout::compute(&act);
+    let w6 = sector_width(&l, Band::G6);
+    assert!(l.width(9) / w6 > 0.7, "{}", l.width(9) / w6);
+}
+
+/// An activity with `n24`, `n5` and `n6` 20 MHz access points on 2.4
+/// GHz channel 6, 5 GHz channel 36 and 6 GHz channel 5.
+fn activity_of(n24: usize, n5: usize, n6: usize) -> Activity {
+    let mut act = Activity::new([true, true, true]);
+    for _ in 0..n24 {
+        act.add(range(2427, 2447), 20);
+    }
+    for _ in 0..n5 {
+        act.add(range(5170, 5190), 20);
+    }
+    for _ in 0..n6 {
+        act.add(range(5965, 5985), 20);
+    }
+    act
+}
+
+#[test]
+fn the_6_ghz_share_follows_its_activity() {
+    let u = usable(3);
+    let six = |n24, n5, n6| sector_width(&Layout::compute(&activity_of(n24, n5, n6)), Band::G6) / u;
+    // One access point: the minimum, not a quarter of the ring.
+    assert!((six(12, 25, 1) - layout::SIX_MIN).abs() < 1e-3);
+    assert!((six(12, 25, 0) - layout::SIX_MIN).abs() < 1e-3);
+    // More access points, more room; never past the maximum.
+    let mut last = six(12, 25, 1);
+    for n in 2..40 {
+        let s = six(12, 25, n);
+        assert!(s > last && s < layout::SIX_MAX, "{n}: {s}");
+        last = s;
+    }
+    // The demo's mix (about 4 of 41 on 6 GHz) stays well under the old
+    // fixed 26 %; the same 6 GHz access points next to quiet bands get
+    // more.
+    let demo = six(12, 25, 4);
+    assert!(demo > 0.15 && demo < 0.22, "{demo}");
+    assert!(six(2, 3, 4) > demo + 0.05);
+    // Four times the same air keeps the same proportions.
+    assert!((six(48, 100, 16) - six(12, 25, 4)).abs() < 0.08);
+    // A 6 GHz-heavy airspace gives 6 GHz the larger share.
+    assert!(six(2, 2, 30) > 0.33);
+    // 2.4 and 5 GHz keep their ratio whatever 6 GHz takes.
+    let l = Layout::compute(&activity_of(2, 2, 30));
+    let r =
+        sector_width(&l, Band::G2_4) / (sector_width(&l, Band::G2_4) + sector_width(&l, Band::G5));
+    assert!((r - 0.35).abs() < 1e-3, "{r}");
 }
 
 #[test]
@@ -313,6 +372,89 @@ fn hills_are_trapezoids_with_flanks() {
     let s = p.samples();
     assert!(s.windows(2).all(|w| w[0] < w[1]));
     assert!(s.contains(&p.t0) && s.contains(&p.t1));
+}
+
+/// Checks that the flanks of `p` (range `r` in `band`) are clean: no
+/// wider than an eighth of the range at the scale of the top edge's span,
+/// never past that span's edges (no hook into a neighbor), inside the
+/// band, and falling monotonically from the top to the track.
+fn assert_clean_flanks(l: &Layout, band: Band, r: FreqRange, p: &HillPart) {
+    let f = geometry::flank_mhz(r.hi_mhz - r.lo_mhz);
+    let s0 = l.scale_at(band, r.lo_mhz as f32, true).expect("lo");
+    let s1 = l.scale_at(band, r.hi_mhz as f32, false).expect("hi");
+    assert!(p.t0 - p.b0 <= s0 * f + 1e-4, "{band:?} {r:?} {p:?}");
+    assert!(p.b1 - p.t1 <= s1 * f + 1e-4, "{band:?} {r:?} {p:?}");
+    let (e0, _) = l.span_edges(band, r.lo_mhz as f32, true).unwrap();
+    let (_, e1) = l.span_edges(band, r.hi_mhz as f32, false).unwrap();
+    assert!(p.b0 >= l.angle_of(e0).unwrap() - 1e-5, "{band:?} {r:?}");
+    assert!(p.b1 <= l.angle_of(e1).unwrap() + 1e-5, "{band:?} {r:?}");
+    let (a0, a1) = l.sector(band).unwrap();
+    assert!(p.b0 >= a0 - 1e-5 && p.b1 <= a1 + 1e-5, "{band:?} {r:?}");
+    for (from, to) in [(p.t0, p.b0), (p.t1, p.b1)] {
+        let mut prev = f32::INFINITY;
+        for k in 0..=24 {
+            let a = from + (to - from) * k as f32 / 24.0;
+            let rr = p.r_at(a.clamp(p.b0, p.b1), 100.0).expect("on the hill");
+            assert!(rr <= prev + 1e-3, "{band:?} {r:?}");
+            prev = rr;
+        }
+    }
+}
+
+#[test]
+fn flanks_stop_cleanly_at_span_joins() {
+    // The no-6ghz demo's case: U-NII-2 busy (wide), U-NII-1 holds an
+    // 80 MHz access point whose upper flank (5250–5260 MHz) would run
+    // into U-NII-2: it ends in a straight edge at the join instead.
+    let mut act = Activity::new([true, true, false]);
+    for _ in 0..8 {
+        act.add(range(5250, 5330), 80);
+    }
+    act.add(range(5170, 5250), 80);
+    let l = Layout::compute(&act);
+    let r = range(5170, 5250);
+    let p = HillPart::of(&l, Band::G5, r, 200.0).unwrap();
+    assert_clean_flanks(&l, Band::G5, r, &p);
+    assert!((p.b1 - p.t1).abs() < 1e-5);
+    // Its lower flank runs into the closed channel 32 span: clipped at
+    // the join (a straight edge).
+    assert!((p.t0 - p.b0).abs() < 1e-5);
+    // The same at a join to a compressed sub-band (U-NII-2 empty); a
+    // flank inside its span keeps its slope.
+    let mut act = Activity::new([true, true, false]);
+    for _ in 0..8 {
+        act.add(range(5170, 5250), 80);
+    }
+    let l = Layout::compute(&act);
+    let p = HillPart::of(&l, Band::G5, r, 200.0).unwrap();
+    assert_clean_flanks(&l, Band::G5, r, &p);
+    assert!((p.b1 - p.t1).abs() < 1e-5);
+    let mid = range(5180, 5220);
+    let p = HillPart::of(&l, Band::G5, mid, 200.0).unwrap();
+    assert!(p.t0 - p.b0 > 1e-3 && p.b1 - p.t1 > 1e-3);
+    // Every channel of every band at every width over the demo-like
+    // layouts: clean.
+    for l in [
+        busy_layout(),
+        Layout::compute(&Activity::new([true, true, true])),
+    ] {
+        for band in Band::ALL {
+            for &ch in airring_core::chan::channels(band) {
+                for w in [
+                    airring_core::types::ChannelWidth::W20,
+                    airring_core::types::ChannelWidth::W40,
+                    airring_core::types::ChannelWidth::W80,
+                    airring_core::types::ChannelWidth::W160,
+                ] {
+                    for r in airring_core::chan::ranges(band, ch, w, None, None, false) {
+                        if let Some(p) = HillPart::of(&l, band, r, 200.0) {
+                            assert_clean_flanks(&l, band, r, &p);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -592,6 +734,7 @@ impl Rig {
     fn new() -> Rig {
         let ctx = Context::default();
         crate::theme::install(&ctx);
+        crate::harness::enable_probes(&ctx);
         Rig {
             ctx,
             st: RingState::default(),

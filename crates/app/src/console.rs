@@ -81,12 +81,20 @@ mod imp {
     }
 
     fn std_handle(id: STD_HANDLE) -> Std {
-        // SAFETY: plain FFI calls on a handle value we only inspect.
+        // SAFETY: GetStdHandle takes a constant id and returns a handle
+        // value (possibly null or INVALID_HANDLE_VALUE); nothing is
+        // dereferenced.
         let handle = unsafe { GetStdHandle(id) };
         let (valid, redirected) = if handle.is_null() || handle == INVALID_HANDLE_VALUE {
             (false, false)
         } else {
+            // SAFETY: GetFileType only queries the handle, which is
+            // neither null nor INVALID_HANDLE_VALUE here; a stale handle
+            // makes it fail with FILE_TYPE_UNKNOWN, it does not read
+            // memory through it.
             let kind = unsafe { GetFileType(handle) };
+            // SAFETY: GetLastError reads the calling thread's last-error
+            // value; no arguments, no pointers.
             let valid = kind != FILE_TYPE_UNKNOWN || unsafe { GetLastError() } == NO_ERROR;
             (valid, kind == FILE_TYPE_DISK || kind == FILE_TYPE_PIPE)
         };
@@ -126,8 +134,11 @@ mod imp {
         if handles[1].redirected && handles[2].redirected {
             return false;
         }
-        // SAFETY: plain FFI calls; failure just means "no console".
+        // SAFETY: AttachConsole takes a constant process id and no
+        // pointers; failure just means "no parent console".
         let attached = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0;
+        // SAFETY: AllocConsole takes no arguments; failure means "no
+        // console".
         let allocated = !attached && unsafe { AllocConsole() } != 0;
         if !attached && !allocated {
             return false;

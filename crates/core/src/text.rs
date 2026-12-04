@@ -30,6 +30,23 @@
 //! SSIDs are up to 32 arbitrary bytes, not necessarily UTF-8:
 //! [`ssid_display`] turns them into the display form (or `None` for a
 //! hidden network) and [`ssid_hex`] gives the lossless form for export.
+//! An SSID is the name a user picks a network by, so its display form
+//! does not drop what it cannot show: it **escapes** it. Invalid UTF-8,
+//! control characters (ESC, CR, BEL, …), bidi controls, zero-width and
+//! other invisible characters, whitespace other than the plain space, and
+//! leading or trailing spaces all become visible `\xNN` / `\u{…}`
+//! escapes. So a terminal never receives a raw escape sequence, and a
+//! name padded with invisible characters cannot pass for another
+//! network's name ("Home\u{200B}Net" next to "HomeNet"). Look-alike
+//! letters from other scripts (Cyrillic "о" for Latin "o") are not
+//! detected; the BSSID column tells such networks apart.
+
+// Radio and OS data pass through here: no indexing, unwrap or expect
+// outside the tests.
+#![cfg_attr(
+    not(test),
+    deny(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)
+)]
 
 /// Maximum visible characters of a displayed SSID.
 pub const SSID_MAX_CHARS: usize = 32;
@@ -131,37 +148,117 @@ fn push_escaped(out: &mut String, b: u8) {
     }
 }
 
+/// Whether `c` is an invisible character an SSID must not hide behind,
+/// beyond [`is_stripped`]: the combining grapheme joiner, the Khmer
+/// inherent vowels, the braille blank and the supplementary variation
+/// selectors.
+fn is_invisible_extra(c: char) -> bool {
+    matches!(
+        c,
+        '\u{34F}' | '\u{17B4}' | '\u{17B5}' | '\u{2800}' | '\u{E0100}'..='\u{E01EF}'
+    )
+}
+
+/// Appends `c` as a visible escape: `\xNN` below U+0100 (the control
+/// bytes), `\u{XXXX}` above.
+fn push_escaped_char(out: &mut String, c: char) {
+    match u8::try_from(u32::from(c)) {
+        Ok(b) => push_escaped(out, b),
+        // Writing into a String cannot fail.
+        Err(_) => {
+            let _ = write!(out, "\\u{{{:X}}}", u32::from(c));
+        }
+    }
+}
+
 /// The display form of a raw SSID, or `None` for a hidden network.
 ///
 /// * Empty and all-zero SSIDs (how hidden networks advertise themselves)
-///   give `None`.
-/// * Valid UTF-8 runs are kept; every byte that is not part of valid
-///   UTF-8 is shown as `\xNN`.
-/// * The result goes through [`sanitize_name`] with a cap of
-///   [`SSID_MAX_CHARS`] characters.
-/// * An SSID that is not hidden but has nothing visible left after
-///   sanitizing (only spaces or control characters) is shown with every
-///   byte escaped, so it never looks like a hidden network.
+///   give `None`. Trailing zero bytes (padding) are dropped.
+/// * Valid UTF-8 is kept, except that these become visible escapes (see
+///   the module docs): every byte that is not part of valid UTF-8
+///   (`\xNN`), control characters (`\x1B` for ESC), bidi controls,
+///   zero-width and other invisible characters (`\u{202E}`), whitespace
+///   other than U+0020 (`\x09`, `\u{A0}`), a variation selector after
+///   an ASCII character (where it shows nothing), and spaces at the start
+///   or the end (`\x20`). Spaces inside the name are kept as they are.
+/// * The result has at most [`SSID_MAX_CHARS`] characters: a longer one
+///   is cut to `SSID_MAX_CHARS - 1` plus `…`.
+///
+/// The result therefore never contains a control, bidi, zero-width or
+/// non-space whitespace character, and never starts or ends with a
+/// space. [`ssid_hex`] is the lossless form.
 pub fn ssid_display(raw: &[u8]) -> Option<String> {
-    if raw.iter().all(|&b| b == 0) {
-        return None;
+    let end = raw.iter().rposition(|&b| b != 0)? + 1;
+    let raw = raw.get(..end).unwrap_or(raw);
+    // Plain spaces at either end are escaped (an ASCII byte is never part
+    // of a multi-byte UTF-8 sequence, so this split is safe).
+    let lead = raw.iter().take_while(|&&b| b == b' ').count();
+    let trail = raw
+        .get(lead..)
+        .unwrap_or_default()
+        .iter()
+        .rev()
+        .take_while(|&&b| b == b' ')
+        .count();
+    let middle = raw.get(lead..end - trail).unwrap_or_default();
+    let mut text = String::with_capacity(raw.len() + 8);
+    for _ in 0..lead {
+        push_escaped(&mut text, b' ');
     }
-    let mut text = String::with_capacity(raw.len());
-    for chunk in raw.utf8_chunks() {
-        text.push_str(chunk.valid());
+    let mut prev_ascii = false;
+    for chunk in middle.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            let variation = matches!(c, '\u{FE00}'..='\u{FE0F}') && prev_ascii;
+            if c != ' '
+                && (c.is_whitespace()
+                    || c.is_control()
+                    || is_stripped(c)
+                    || is_invisible_extra(c)
+                    || variation)
+            {
+                push_escaped_char(&mut text, c);
+            } else {
+                text.push(c);
+            }
+            prev_ascii = c.is_ascii();
+        }
         for &b in chunk.invalid() {
             push_escaped(&mut text, b);
+            prev_ascii = false;
         }
     }
-    let clean = sanitize_name(&text, SSID_MAX_CHARS);
-    if !clean.is_empty() {
-        return Some(clean);
+    for _ in 0..trail {
+        push_escaped(&mut text, b' ');
     }
-    let mut escaped = String::with_capacity(raw.len() * 4);
-    for &b in raw {
-        push_escaped(&mut escaped, b);
+    Some(cap_chars(text, SSID_MAX_CHARS))
+}
+
+/// `s` cut to `max` characters: a longer string keeps `max - 1` plus
+/// [`ELLIPSIS`] (no space right before it).
+fn cap_chars(s: String, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s;
     }
-    Some(sanitize_name(&escaped, SSID_MAX_CHARS))
+    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
+    while out.ends_with(' ') {
+        out.pop();
+    }
+    out.push(ELLIPSIS);
+    out
+}
+
+/// Whether [`ssid_display`] shows `raw` exactly: valid UTF-8 that needed
+/// no escape and no cut (trailing zero padding aside). When it does not,
+/// exports add the [`ssid_hex`] form.
+pub fn ssid_display_is_exact(raw: &[u8]) -> bool {
+    let end = raw.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+    let raw = raw.get(..end).unwrap_or(raw);
+    match (std::str::from_utf8(raw), ssid_display(raw)) {
+        (Ok(text), Some(shown)) => text == shown,
+        (Ok(text), None) => text.is_empty(),
+        (Err(_), _) => false,
+    }
 }
 
 /// The raw SSID bytes as lower-case hex without separators (lossless, for
@@ -296,16 +393,48 @@ mod tests {
             ssid_display(b"ab\xFFcd\xC3").as_deref(),
             Some("ab\\xFFcd\\xC3")
         );
-        // Trailing NUL padding is dropped by the sanitizer.
+        // Trailing NUL padding is dropped; a NUL inside is escaped.
         assert_eq!(ssid_display(b"net\0\0").as_deref(), Some("net"));
-        // Bidi tricks are removed.
+        assert_eq!(ssid_display(b"\0net").as_deref(), Some("\\x00net"));
+        // Bidi tricks and invisible characters are shown, not removed.
         assert_eq!(
             ssid_display("free\u{202E}ifiw".as_bytes()).as_deref(),
-            Some("freeifiw")
+            Some("free\\u{202E}ifiw")
         );
-        // Nothing visible but not hidden: every byte escaped.
+        assert_eq!(
+            ssid_display("Home\u{200B}Net\u{FE0F}".as_bytes()).as_deref(),
+            Some("Home\\u{200B}Net\\u{FE0F}")
+        );
+        // An emoji keeps its variation selector.
+        assert_eq!(
+            ssid_display("Tea \u{2615}\u{FE0F}".as_bytes()).as_deref(),
+            Some("Tea \u{2615}\u{FE0F}")
+        );
+        // Terminal escapes and line breaks become text.
+        assert_eq!(
+            ssid_display(b"\x1B[2J\rok\x07").as_deref(),
+            Some("\\x1B[2J\\x0Dok\\x07")
+        );
+        assert_eq!(
+            ssid_display("a\tb\u{A0}c\u{85}".as_bytes()).as_deref(),
+            Some("a\\x09b\\xA0c\\x85")
+        );
+        // Spaces: kept inside, escaped at the ends.
+        assert_eq!(ssid_display(b"My  Net").as_deref(), Some("My  Net"));
+        assert_eq!(
+            ssid_display(b" HomeNet ").as_deref(),
+            Some("\\x20HomeNet\\x20")
+        );
         assert_eq!(ssid_display(b"  ").as_deref(), Some("\\x20\\x20"));
-        assert_eq!(ssid_display(b"\x01\0").as_deref(), Some("\\x01\\x00"));
+        assert_eq!(ssid_display(b"\x01\0").as_deref(), Some("\\x01"));
+        // Exactness (when exports add the hex form).
+        assert!(ssid_display_is_exact(b"Kitchen"));
+        assert!(ssid_display_is_exact(b"net\0"));
+        assert!(ssid_display_is_exact(b""));
+        assert!(ssid_display_is_exact(&[0; 4]));
+        assert!(!ssid_display_is_exact(b"caf\xE9"));
+        assert!(!ssid_display_is_exact("a\u{200B}".as_bytes()));
+        assert!(!ssid_display_is_exact(b" a"));
         // At most 32 visible characters.
         let long = ssid_display(&[0xFF; 32]).unwrap();
         assert_eq!(long.chars().count(), SSID_MAX_CHARS);
@@ -330,6 +459,13 @@ mod tests {
             if let Some(s) = ssid_display(&raw) {
                 assert!(!s.is_empty());
                 assert!(s.chars().count() <= SSID_MAX_CHARS);
+                assert!(!s.starts_with(' ') && !s.ends_with(' '), "{s:?}");
+                assert!(
+                    s.chars()
+                        .all(|c| c == ' '
+                            || !(c.is_whitespace() || c.is_control() || is_stripped(c))),
+                    "{s:?}"
+                );
             } else {
                 assert!(raw.iter().all(|&b| b == 0));
             }

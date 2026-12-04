@@ -1,6 +1,7 @@
 # Checks every push to main and every pull request: formatting, clippy on
 # Linux and on the Windows target, the Linux test suites, and a release
-# build of the Windows exe (uploaded as a workflow artifact).
+# build of the Windows exes (the import check runs on airring.exe and
+# airring-cli.exe; airring.exe is uploaded as a workflow artifact).
 #
 # The toolchain comes from rust-toolchain.toml. RUSTFLAGS is deliberately
 # never set: it would replace the rustflags in .cargo/config.toml, which
@@ -121,11 +122,16 @@ jobs:
           key: build-windows-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: build-windows-${{ runner.os }}-
 
-      - name: Build the release exe
-        run: cargo build --release --locked --target "$WIN_TARGET" -p airring
+      - name: Build the release exes
+        run: |
+          cargo build --release --locked --target "$WIN_TARGET" -p airring
+          cargo build --release --locked --target "$WIN_TARGET" -p airring-engine --bin airring-cli
 
-      - name: Check that it imports only system DLLs
-        run: bash scripts/check-exe-imports.sh "target/$WIN_TARGET/release/airring.exe"
+      # Both exes: only system DLLs, and none of the networking ones.
+      - name: Check that they import only system DLLs
+        run: |
+          bash scripts/check-exe-imports.sh "target/$WIN_TARGET/release/airring.exe"
+          bash scripts/check-exe-imports.sh "target/$WIN_TARGET/release/airring-cli.exe"
 
       - name: Stage the exe
         run: |

@@ -17,9 +17,12 @@
 //! * [`to_json`]: `schema: 1`; times are unix seconds; absent values are
 //!   `null`. Keys keep their documented order.
 //!
-//! The SSID column holds the display form (sanitized, empty for a hidden
-//! network); `ssid_hex` holds the raw bytes in hex when they are not valid
-//! UTF-8 (CSV) and always (JSON), so nothing is lost.
+//! The SSID column holds the display form ([`crate::text::ssid_display`]:
+//! control, bidi and invisible characters escaped, empty for a hidden
+//! network); `ssid_hex` holds the raw bytes in hex whenever the display
+//! form is not the exact name (CSV: invalid UTF-8, an escape or a cut)
+//! and always (JSON), so nothing is lost. JSON strings are escaped by
+//! `serde_json` (quotes, backslashes and every C0 control).
 
 use std::borrow::Cow;
 
@@ -28,7 +31,7 @@ use serde::Serialize;
 use crate::advice::utilization_pct;
 use crate::bss::Bss;
 use crate::format::utc_iso;
-use crate::text::{ssid_hex, ssid_is_utf8};
+use crate::text::{ssid_display_is_exact, ssid_hex, ssid_is_utf8};
 use crate::types::{Auth, Band, ChannelWidth, FreqRange, Pmf, WifiGen};
 
 /// The JSON schema version.
@@ -189,7 +192,7 @@ pub fn to_csv<'a>(bsss: impl IntoIterator<Item = &'a Bss>, clock: Clock) -> Stri
         let opt_num = |v: Option<String>| Cell::Num(v.unwrap_or_default());
         let cells: [Cell; 22] = [
             Cell::Text(b.ssid_display.clone().unwrap_or_default()),
-            Cell::Text(if ssid_is_utf8(&b.ssid) {
+            Cell::Text(if ssid_display_is_exact(&b.ssid) {
                 String::new()
             } else {
                 ssid_hex(&b.ssid)

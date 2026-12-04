@@ -82,6 +82,12 @@ pub fn enable_probes(ctx: &Context) {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<UiProbes>(ui_probes_id()).on = true);
 }
 
+/// Whether [`enable_probes`] was called for this context (views skip
+/// probe work that costs more than a push otherwise).
+pub fn probes_enabled(ctx: &Context) -> bool {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<UiProbes>(ui_probes_id()).on)
+}
+
 /// Records the rect of an interactive element as `@btn:<name>` from
 /// anywhere in the UI, including menus and popups that the app's own probe
 /// lists do not reach. A no-op unless [`enable_probes`] was called.

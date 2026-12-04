@@ -15,7 +15,12 @@
 //! trapezoid: a flat top over the range at the RSSI's radius, flanks of
 //! `w/8` on each side down to the inner track (a spectral mask), shaped
 //! with a soft shoulder (`sin(u·π/2)`), so the top corners round off
-//! while the feet stay sharp.
+//! while the feet stay sharp. A flank stays inside the span its top edge
+//! is in: where it would run over a span join (into a sub-band folded to
+//! its minimum, a closed extra span, a neighbor at another scale) or a
+//! band edge, it is clipped there and the hill ends in a straight radial
+//! edge, instead of a shoulder sweeping out into the next span as a
+//! hook.
 //!
 //! **Hit test.** The app keeps an index from 5 MHz buckets to the hills
 //! whose base touches them; the pointer's angle gives a frequency, the
@@ -163,11 +168,15 @@ impl HillPart {
     pub fn of(layout: &Layout, band: Band, range: FreqRange, r_peak: f32) -> Option<HillPart> {
         let (lo, hi) = (range.lo_mhz as f32, range.hi_mhz as f32);
         let (f0, f1) = base_range(range);
+        // The flanks stop at the edges of the spans the top's edges are
+        // in (see the module docs).
+        let (s0, _) = layout.span_edges(band, lo, true).unwrap_or((f0, f1));
+        let (_, s1) = layout.span_edges(band, hi, false).unwrap_or((f0, f1));
         Some(HillPart {
-            b0: layout.angle_in(band, f0)?,
+            b0: layout.angle_in(band, f0.max(s0))?,
             t0: layout.angle_in(band, lo)?,
             t1: layout.angle_in(band, hi)?,
-            b1: layout.angle_in(band, f1)?,
+            b1: layout.angle_in(band, f1.min(s1))?,
             r_peak,
         })
     }

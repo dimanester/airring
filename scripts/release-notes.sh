@@ -44,7 +44,10 @@ Download \`AirRing.exe\` below: a single portable exe for Windows 10 and 11
 "Windows protected your PC": choose **More info** > **Run anyway**.
 AirRing does not use the network at all: it only reads the list of
 access points that Windows already keeps (see
-[Privacy](https://github.com/dimanester/airring#privacy)).
+[What AirRing does and does not do](https://github.com/dimanester/airring#what-airring-does-and-does-not-do)).
+On Windows 11 24H2 and later it needs the location permission for
+desktop apps: see
+[Location permission](https://github.com/dimanester/airring#location-permission).
 
 To check that the file is the one built by GitHub Actions from this
 repository, compare its SHA-256 with \`AirRing.exe.sha256\`

@@ -16,9 +16,8 @@ set -euo pipefail
 exe="$1"; shift
 if [[ -z "${AIRRING_WIN_DEV:-}" ]]; then
   # An interop call can fail for a moment; under `set -e` a failed lookup
-  # would end the script with code 1 and no message (one candidate for the
-  # M5 test exes that "exited abnormally" with no output). Retry, then say
-  # why.
+  # would end the script with code 1 and no message (a test exe that seems
+  # to have "exited abnormally" with no output). Retry, then say why.
   wintemp=""
   for try in 1 2 3; do
     wintemp="$(cd /mnt/c && cmd.exe /c 'echo %TEMP%' 2>/dev/null | tr -d '\r')" || true
@@ -43,8 +42,9 @@ else
   keep=0
 fi
 # WSL interop hands a Windows process only the variables WSLENV lists, so
-# forward every AIRRING_* variable (AIRRING_NET_TESTS, AIRRING_EXCLUDE,
-# ...): without this a host test opted in from WSL silently ran as skipped.
+# forward every AIRRING_* variable (AIRRING_WIN_FIXED, AIRRING_WLAN_TESTS,
+# AIRRING_FUZZ_SCALE, ...): without this a host test opted in from WSL
+# silently ran as skipped.
 # Values pass unchanged (no path translation).
 while IFS= read -r var; do
   case ":${WSLENV:-}:" in
@@ -69,8 +69,7 @@ set +e
 "./$(basename "$exe")" "$@"
 code=$?
 set -e
-# A failing exe that printed nothing (M2: a1_neighbors once exited 1 with no
-# output) is at least named.
+# A failing exe that printed nothing is at least named.
 if ((code != 0)); then
   echo "[winrun] $(basename "$exe") exited with code $code" >&2
 fi

@@ -374,9 +374,14 @@ impl Settings {
         self.interval_s = snap(self.interval_s, &INTERVALS_S);
         self.history_min = snap(self.history_min, &HISTORY_MIN);
         self.stale_s = snap(self.stale_s, &STALE_S);
+        // Stops at `max`, so an edited file with a huge list costs
+        // O(len · max) at most, never O(len²).
         let clean = |list: &mut Vec<String>, max: usize| {
             let mut out: Vec<String> = Vec::new();
             for s in list.iter() {
+                if out.len() >= max {
+                    break;
+                }
                 if let Some(n) = norm_bssid(s)
                     && !out.contains(&n)
                 {
@@ -390,6 +395,9 @@ impl Settings {
         clean(&mut self.hidden, MAX_HIDDEN);
         let labels = std::mem::take(&mut self.labels);
         for (k, v) in labels {
+            if self.labels.len() >= MAX_LABELS {
+                break;
+            }
             let Some(k) = norm_bssid(&k) else { continue };
             let v = airring_core::text::sanitize_name(&v, MAX_LABEL_CHARS);
             if !v.trim().is_empty() && self.labels.len() < MAX_LABELS {
@@ -672,6 +680,37 @@ mod tests {
         let long = "y".repeat(200);
         assert!(s.set_label(Mac([2, 0, 0, 0, 0, 2]), Some(&long)));
         assert!(s.label(Mac([2, 0, 0, 0, 0, 2])).unwrap().chars().count() <= MAX_LABEL_CHARS);
+    }
+
+    #[test]
+    fn huge_lists_in_an_edited_file_load_quickly() {
+        // Distinct entries: deduplicating them all before the cut would be
+        // quadratic (minutes); the loops stop at the cap instead.
+        const N: usize = 200_000;
+        let macs: Vec<String> = (0..N)
+            .map(|i| {
+                format!(
+                    "02:00:00:{:02x}:{:02x}:{:02x}",
+                    i >> 16,
+                    (i >> 8) & 0xFF,
+                    i & 0xFF
+                )
+            })
+            .collect();
+        let mut s = Settings {
+            pinned: macs.clone(),
+            hidden: macs.clone(),
+            labels: macs.iter().map(|m| (m.clone(), "x".to_string())).collect(),
+            ..Settings::default()
+        };
+        let started = std::time::Instant::now();
+        s.sanitize();
+        let took = started.elapsed();
+        assert_eq!(s.pinned.len(), MAX_PINS);
+        assert_eq!(s.hidden.len(), MAX_HIDDEN);
+        assert_eq!(s.labels.len(), MAX_LABELS);
+        assert_eq!(s.pinned[0], "02:00:00:00:00:00");
+        assert!(took.as_secs() < 5, "{took:?}");
     }
 
     #[test]

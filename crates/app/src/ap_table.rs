@@ -110,6 +110,11 @@ pub const SIGNAL_BAR_W: f32 = 36.0;
 
 /// Least width of the flexible column.
 const FLEX_MIN: f32 = 110.0;
+/// The Signal column without its bar (a dot and the value), when even
+/// the essential columns do not fit (the smallest window).
+const SIGNAL_COMPACT: f32 = 74.0;
+/// The least width of the flexible column next to a compact Signal.
+const FLEX_MIN_COMPACT: f32 = 96.0;
 
 /// Which columns step aside first on a narrow panel: the band (the
 /// channel number takes the band's color without it) and the age before
@@ -166,10 +171,17 @@ pub fn layout(settings: &Settings, avail: f32) -> Vec<(Column, f32)> {
         }
         cols.retain(|&c| c != d);
     }
-    let fixed: f32 = cols.iter().filter_map(|&c| width(c)).sum();
-    let flex = (avail - fixed).max(FLEX_MIN);
+    // Still too wide (the table at its narrowest): the Signal column
+    // loses its bar.
+    let compact = need(&cols) > avail;
+    let col_w = |c: Column| match c {
+        Column::Signal if compact => Some(SIGNAL_COMPACT),
+        c => width(c),
+    };
+    let fixed: f32 = cols.iter().filter_map(|&c| col_w(c)).sum();
+    let flex = (avail - fixed).max(if compact { FLEX_MIN_COMPACT } else { FLEX_MIN });
     cols.into_iter()
-        .map(|c| (c, width(c).unwrap_or(flex)))
+        .map(|c| (c, col_w(c).unwrap_or(flex)))
         .collect()
 }
 
@@ -595,21 +607,28 @@ fn group_line(
     }
 }
 
-/// The signal cell: a bar and the dBm value.
+/// The signal cell: a bar and the dBm value (a dot and the value in a
+/// compact column).
 fn signal_cell(painter: &egui::Painter, cell: Rect, rssi: i32, tr: Tr, pal: Pal, dim: bool) {
     let cy = cell.center().y;
-    let bar = Rect::from_min_size(pos2(cell.left() + 8.0, cy - 2.5), vec2(SIGNAL_BAR_W, 5.0));
     let fill = colors::signal_color(rssi, pal.dark);
     let fill = if dim { fill.gamma_multiply(0.5) } else { fill };
-    widgets::bar(
-        painter,
-        bar,
-        colors::signal_fraction(rssi),
-        fill,
-        pal.bar_track,
-    );
+    let text_x = if cell.width() < SIGNAL_COMPACT + 1.0 {
+        painter.circle_filled(pos2(cell.left() + 11.0, cy), 3.5, fill);
+        cell.left() + 20.0
+    } else {
+        let bar = Rect::from_min_size(pos2(cell.left() + 8.0, cy - 2.5), vec2(SIGNAL_BAR_W, 5.0));
+        widgets::bar(
+            painter,
+            bar,
+            colors::signal_fraction(rssi),
+            fill,
+            pal.bar_track,
+        );
+        bar.right() + 8.0
+    };
     painter.text(
-        pos2(bar.right() + 8.0, cy),
+        pos2(text_x, cy),
         Align2::LEFT_CENTER,
         tr.dbm(rssi),
         FontId::proportional(12.5),

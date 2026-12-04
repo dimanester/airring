@@ -70,12 +70,24 @@ pub fn hill_fill(mesh: &mut Mesh, c: Pos2, part: &HillPart, r_in: f32, color: Co
 }
 
 /// The outline of a hill: from its left foot over the top to its right
-/// foot.
+/// foot. A flank clipped at a span join or a band edge (no width) is a
+/// straight radial edge down to the track.
 pub fn hill_outline(c: Pos2, part: &HillPart, r_in: f32) -> Vec<Pos2> {
-    part.samples()
-        .into_iter()
-        .map(|a| polar(c, a, part.r_at(a, r_in).unwrap_or(r_in)))
-        .collect()
+    let samples = part.samples();
+    let mut out = Vec::with_capacity(samples.len() + 2);
+    let r_of = |a: f32| part.r_at(a, r_in).unwrap_or(r_in);
+    if let Some(&a) = samples.first()
+        && r_of(a) > r_in + 0.5
+    {
+        out.push(polar(c, a, r_in));
+    }
+    out.extend(samples.iter().map(|&a| polar(c, a, r_of(a))));
+    if let Some(&a) = samples.last()
+        && r_of(a) > r_in + 0.5
+    {
+        out.push(polar(c, a, r_in));
+    }
+    out
 }
 
 /// Points along an arc of radius `r`.

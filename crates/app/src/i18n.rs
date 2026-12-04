@@ -362,7 +362,7 @@ pub static UK: Strings = Strings {
     advice_estimate: "Це оцінка за тим, що чує цей ПК; роутер може чути інші мережі",
     advice_show_less: "Згорнути",
     advice_other_widths: "Інші ширини",
-    advice_score_tip: "Оцінка завад: що довша смуга, то більше сусідів заважатиме",
+    advice_score_tip: "Оцінка завад порівняно з іншими каналами діапазону: що довша смуга, то більше заважатимуть сусіди",
     support: "Підтримати",
 
     st_starting: "Запуск…",
@@ -584,7 +584,7 @@ pub static EN: Strings = Strings {
     advice_estimate: "An estimate from what this PC hears; your router may hear other networks",
     advice_show_less: "Show less",
     advice_other_widths: "Other widths",
-    advice_score_tip: "Interference estimate: the longer the bar, the more the neighbors get in the way",
+    advice_score_tip: "Interference estimate next to the other channels of the band: the longer the bar, the more the neighbors get in the way",
     support: "Support",
 
     st_starting: "Starting…",
@@ -727,6 +727,19 @@ pub fn next_change_of_ago(age: f64) -> f64 {
         3_600.0 - age % 3_600.0
     };
     next.max(0.05)
+}
+
+/// How the first channel of a busy band relates to the quietest option
+/// ([`Tr::advice_all_busy`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BusyPick {
+    /// It is the quietest option.
+    Quietest,
+    /// Quieter options carry caveats (DFS, channels 12–13, the 1/5/9/13
+    /// plan); it is the quietest without one.
+    QuietestPlain,
+    /// Ranked first for another reason.
+    Best,
 }
 
 #[derive(Clone, Copy)]
@@ -957,6 +970,102 @@ impl Tr {
     /// "Better: channel 44" / "Краще: канал 44".
     pub fn better(&self, ch: u16) -> String {
         format!("{}: {}", self.s.ring_better, self.channel(ch))
+    }
+
+    /// The advice verdict when the own channel is fine: "Your channel 44
+    /// is fine" / "Ваш канал 44 підходить" (without the number when it
+    /// is unknown).
+    pub fn advice_fine(&self, ch: Option<u16>) -> String {
+        match (ch, self.uk()) {
+            (Some(c), true) => format!("Ваш канал {c} підходить"),
+            (Some(c), false) => format!("Your channel {c} is fine"),
+            (None, true) => "Ваш канал підходить".into(),
+            (None, false) => "Your channel is fine".into(),
+        }
+    }
+
+    /// The advice verdict for a quieter channel: "Channel 36 (80 MHz)
+    /// would be quieter" / "Канал 36 (80 МГц) був би тихішим".
+    pub fn advice_better(&self, ch: u16, width: ChannelWidth) -> String {
+        let w = self.width(width, true);
+        if self.uk() {
+            format!("Канал {ch} ({w}) був би тихішим")
+        } else {
+            format!("Channel {ch} ({w}) would be quieter")
+        }
+    }
+
+    /// The estimated gain of a move: "About 62% less interference" /
+    /// "Завад приблизно на 62 % менше".
+    pub fn advice_gain(&self, pct: u8) -> String {
+        if self.uk() {
+            format!("Завад приблизно на {} менше", self.pct(pct))
+        } else {
+            format!("About {} less interference", self.pct(pct))
+        }
+    }
+
+    /// The note of a band where every option is busy: "Every channel in
+    /// this band is busy. Channel 11 is the least crowded." `which` says how the
+    /// first option relates to the quietest one.
+    pub fn advice_all_busy(&self, ch: u16, which: BusyPick) -> String {
+        match (which, self.uk()) {
+            (BusyPick::Quietest, false) => {
+                format!("Every channel in this band is busy. Channel {ch} is the least crowded.")
+            }
+            (BusyPick::Quietest, true) => {
+                format!("У цьому діапазоні всі канали зайняті. Найменше завантажений — канал {ch}.")
+            }
+            (BusyPick::QuietestPlain, false) => format!(
+                "Every channel in this band is busy. Channel {ch} is the least crowded of those without caveats."
+            ),
+            (BusyPick::QuietestPlain, true) => format!(
+                "У цьому діапазоні всі канали зайняті. Серед каналів без застережень найменше завантажений — канал {ch}."
+            ),
+            (BusyPick::Best, false) => {
+                format!("Every channel in this band is busy. Channel {ch} is the best choice.")
+            }
+            (BusyPick::Best, true) => {
+                format!("У цьому діапазоні всі канали зайняті. Найкращий вибір — канал {ch}.")
+            }
+        }
+    }
+
+    /// "Show all (42)" / "Показати всі (42)".
+    pub fn show_all(&self, n: usize) -> String {
+        let n = self.count(n as u64);
+        if self.uk() {
+            format!("Показати всі ({n})")
+        } else {
+            format!("Show all ({n})")
+        }
+    }
+
+    /// A score with two decimals: "0.72" / "0,72".
+    pub fn score(&self, v: f32) -> String {
+        let t = format!("{v:.2}");
+        if self.uk() { t.replace('.', ",") } else { t }
+    }
+
+    /// How long an access point has not been heard: "not heard for 12 s" /
+    /// "не чути вже 12 с".
+    pub fn not_heard_for(&self, seconds: i64) -> String {
+        let t = self.ago_short(seconds);
+        if self.uk() {
+            format!("не чути вже {t}")
+        } else {
+            format!("not heard for {t}")
+        }
+    }
+
+    /// The walk readout's spread: "min −72 · avg −66 · max −61" / "мін …
+    /// · сер … · макс …" (the values already formatted).
+    pub fn spread(&self, min: &str, avg: &str, max: &str) -> String {
+        if self.uk() {
+            format!("мін {min} · сер {avg} · макс {max}")
+        } else {
+            format!("min {min} · avg {avg} · max {max}")
+        }
     }
 
     /// The status bar's scan time: "Scanned 5 s ago" / "Скановано 5 с тому".

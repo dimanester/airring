@@ -38,8 +38,11 @@ window title (the connected network's name), all as `"<redacted>"`.
 of the repository (`shots/live/`, git-ignored).
 `--cli` runs before any window exists; `console.rs` attaches to the parent
 console (or creates one) unless the output is redirected. A panic leaves a
-short note in `%TEMP%\airring-crash.txt` (version, thread, place, message;
-local only) before the release build aborts.
+short note in `%TEMP%\airring-crash.txt` (version, thread, place, and the
+message only when it is a constant: a formatted one may quote a network
+name, so it is withheld; local only) before the release build aborts.
+Help and usage errors are written without `println!`, so a closed pipe
+does not panic.
 
 ## Using it
 
@@ -97,6 +100,12 @@ counts), the **channel advice card** (toggleable) and a small "♥ Support"
 link at the bottom. Everything above the link scrolls and fades out at a
 cut edge.
 
+**Small windows.** The ring keeps an outer radius of 150 pt down to the
+smallest window (820 × 560): the panels yield first, the left panel to
+200 pt, the table to 268 pt (Network, Channel and a compact Signal column
+with a dot instead of the bar) and the history to its 120 pt minimum;
+the widths and the height the user set come back with the room.
+
 **Access point table** (600 pt by default, resizable, can be hidden):
 virtualized (`show_rows`, 26 pt rows), columns Marker (connected / pinned
 markers and the color swatch) · Network (‹hidden› muted, the user's label)
@@ -151,9 +160,13 @@ disappears after 4 s) switch the simulator's states; `=crowded` and
 `=no-6ghz` reshape its list through a small wrapper backend, `Shaped`).
 The first snapshot
 arrives after the simulator's 1.5 s scan. A forwarding thread moves the
-engine's events into the app's channel and calls `request_repaint`, so an
-idle window draws a frame per event and otherwise only the status bar's
-once-a-second tick. The settings follow at the end of each frame: the
+engine's events into the app's bounded channel (`APP_QUEUE`, 64; a
+snapshot that finds it full is dropped, other events wait) and calls
+`request_repaint`, so an idle window draws a frame per event and
+otherwise only the status bar's once-a-second tick. The app drains the
+channel in `eframe::App::logic`, which eframe also runs while the window
+is minimized (no `ui` then), so the history has no hole and nothing
+piles up. The settings follow at the end of each frame: the
 interval (`MonitorHandle::set_interval`), the interface, the stale age (the
 engine keeps entries for 5 min; the view drops the older ones, so the
 setting needs no restart). "Try again" asks the loop for a scan at once; in
@@ -209,21 +222,31 @@ pub fn show(ui: &mut Ui, state: &mut RingState, inp: RingInput<'_>) -> RingOutpu
 * The ring never changes app state and never starts anything.
 
 As built (M3, `ring/`): `layout` maps frequency to angle: band sectors
-clockwise from 12 o'clock (a gap at the top for the level scale; 32 / 42 /
-26 % with 6 GHz, 35 / 65 % without; a band chip gives one band the whole
-circle), each band split into sub-band spans so empty ones shrink to a
-small slice and busy ones grow (5 GHz U-NII-1/2/2e/3, the rarely used
-ranges take no room unless used); the layout eases over 0.3 s when the
-activity changes. `geometry`: the level curve (−95 dBm at the inner track,
-−30 dBm at the edge, `x^0.75`), hills as polar trapezoids with flanks of
-w/8 and a soft shoulder, the hit test (5 MHz buckets → the nearest
-outline above the pointer). `mesh` tessellates into one cached mesh,
+clockwise from 12 o'clock (a gap at the top for the level scale; a band
+chip gives one band the whole circle). 6 GHz takes a share that follows
+its activity (`layout::six_share`, M4): 12 % of the circle with one
+access point (or none, with the setting on Always), growing with every
+further one, the faster the quieter 2.4 and 5 GHz are, up to 40 %; 2.4
+and 5 GHz share the rest 35 : 65 (the demo: about 19 / 28 / 53 %). Each
+band is split into sub-band spans so empty ones shrink to a small slice
+and busy ones grow (5 GHz U-NII-1/2/2e/3, 6 GHz U-NII-5 in three 160 MHz
+pieces and U-NII-6/7/8; the rarely used ranges take no room unless
+used); the layout eases over 0.3 s when the activity changes.
+`geometry`: the level curve (−95 dBm at the inner track, −30 dBm at the
+edge, `x^0.75`), hills as polar trapezoids with flanks of w/8 and a soft
+shoulder, clipped at span joins and band edges (a straight radial edge
+there, never a shoulder sweeping into the next span), the hit test (5 MHz
+buckets → the nearest outline above the pointer). `mesh` tessellates into one cached mesh,
 `labels` places names (tangential or radial, never overlapping) and the
 inner channel numbers, `paint` draws the track, DFS tint, level circles
 and scale, band rims, the scan pulse (0.6 s), the advice candidate and
 the center disc, `tooltip` every field. No frame is requested at rest.
 A small ring (outer radius under 130 pt) leaves out the scales and the
-names.
+names. At the engine's cap of 1024 access points
+(`app::tests::a_full_set_of_access_points_stays_fast`) a snapshot's
+frame takes about 7 ms (the hill mesh 3 ms) and a resting frame 0.6 ms
+(release test build on the Windows host, headless); a scripted run adds
+about 60 ms to a snapshot's frame for the probe points.
 
 ### History (`history_view.rs`, app side `app/history.rs`)
 
@@ -241,12 +264,14 @@ pub fn show(ui: &mut Ui, inp: &HistoryInput<'_>) -> HistoryOutput
   entry; the ring and the table highlight it), `clicked` (the app selects
   it).
 
-As built (M3): quality bands with words, a level grid, a time axis that
+As built (M3): quality bands with their words in a gutter right of
+the plot (M4: no line crosses them), a level grid, a time axis that
 slides with a 0.45 s ease, lines broken at gaps, the focused line bold
 with a fill under it, a hover crosshair with value bubbles, a legend of
 chips (click selects, ✕ unpins, the pin pins the selection) and the walk
 mode (a big readout of the selected or connected access point, its
-quality word, min / average / max). `HistoryInput` gained `walk` and
+quality word, min / average / max; the number shrinks so the spread
+line stays in view from a 140 pt block up). `HistoryInput` gained `walk` and
 `pins_full`, `HistoryOutput` `pin`, `unpin`; probes `history:<BSSID>`,
 `history:<BSSID>:unpin|pin`, `history-walk`.
 
@@ -268,9 +293,14 @@ As built (M3): the verdict box first (from the snapshot's
 candidate's caveats, or what to read the list as when not connected),
 then per band the three best channels at the ranked width (the own one
 added when it ranks lower, titled with the own primary channel), a score
-bar on a fixed scale (green quiet, amber busy, red from about two strong
-neighbors), caveat chips (DFS, not all devices, 1/5/9/13) with tooltips,
-the reason in words, "Show all (N)" with the other widths, and a note
+bar relative to the band (M4: its length is the score over the band's
+busiest option, at least 2.0 so a quiet band keeps short bars; green when
+quiet or within 1.35× of the band's quietest option, red only when both
+3× off and busy, amber between), caveat chips (DFS, not all devices,
+1/5/9/13) with tooltips, the reason in words (wrapped, never cut), a calm
+note when even the quietest option is busy ("Every channel in this band
+is busy. Channel 11 is the least crowded of those without caveats.";
+probe `advice-busy-<band>`), "Show all (N)" with the other widths, and a note
 that this is an estimate from what this PC hears. The core ranks
 candidates with caveats down (DFS and 5/9 only when twice as quiet),
 never puts 12–13 first, and offers 6 GHz above channel 93 only where the
@@ -340,6 +370,9 @@ line) and `@btn:<name>`:
   `label-text`, `about-close`, `about-link`, and in the Support dialog
   `jar`, `copy-usdt`, `copy-btc`, `donate-page`, `close`.
 
+The ring's `@ap:` points cost a few hit tests each, so the ring finds
+them only in scripted runs (`harness::probes_enabled`) and keeps them
+until the hills or the table's hover change.
 Menus and popups record theirs through `harness::probe`, so a probe exists
 only while its menu is open. A probe resolves against the last frame's
 layout; a modal's first frame is a sizing pass, so wait a frame or two
@@ -418,6 +451,49 @@ move, the scan pulse and the graph's slide); paused, 1 frame and one
 15.6 ms timer tick in 5 s. `airring-cli --advice --json` once: verdict
 `not_connected`; 2.4 GHz 5 candidates at 20 MHz (2 of the 1/5/9/13 plan,
 1 for limited clients), 5 GHz 5 candidates at 80 MHz (4 DFS), no 6 GHz.
+
+### Live check (M4 gate)
+
+Same PC and adapter (not connected), the 0.1.0 release build, the M3
+script (about 20 s), run twice: 4 snapshots, none from the cache, no
+notes, no errors, no toasts; 7 networks / 7 access points (4 on 2.4 GHz,
+3 on 5 GHz, none hidden), so the ring shows the 2.4 GHz (122°) and 5 GHz
+(226°) sectors only, outer radius 230 pt at 1360 × 840; 24 history
+samples in 7 series. Advice: in both bands the best channel is one that
+nobody is heard on (verdict `not_connected`). Frame CPU p50 0.26 ms, p95 0.52 ms while scanning.
+Running, 36 frames and 109 ms of CPU in 5 s without a snapshot in the
+window, 76 frames and 141 ms with one (its eases and the graph's slide);
+paused, 1 frame and 0 ms in 5 s. `airring-cli` once each as a table,
+`--json` and `--csv`: exit 0, 5 access points from one scan (3 on
+2.4 GHz, 2 on 5 GHz), nothing on stderr; `--advice --json`: verdict
+`not_connected`, 2.4 GHz 5 candidates at 20 MHz (1 for limited
+clients), 5 GHz 5 candidates at 80 MHz (4 DFS), the first in each band
+`free`. Closed pipe: the one-shot table
+into `head -n 1` exits 0; `--watch 2` (table, `--json`, `--csv`) with
+the reader closing after the first line exits 0 at its next write, on
+Windows natively, with no process left. (Through WSL interop the
+Linux-side relay of the exe gets the SIGPIPE instead, so `winrun.sh`
+reports 141 there.)
+
+## Defender scan (M4)
+
+SPEC.md §3 M4: a local Microsoft Defender custom scan of the 0.1.0
+release builds (`cargo build --release --locked --target
+x86_64-pc-windows-gnu`, the profile CI and release.yml use) on the
+author's PC, run as `MpCmdRun.exe -Scan -ScanType 3 -File <exe>
+-DisableRemediation` from a copy in `%TEMP%\airring-dev\defender`. Local
+scan only: no sample submission, no upload.
+
+| exe | size | result |
+|---|---|---|
+| `airring.exe` (published as `AirRing.exe`) | 15.2 MiB | no threats found, exit 0 |
+| `airring-cli.exe` | 1.9 MiB | no threats found, exit 0 |
+
+Defender platform 4.18.26100.4, signatures 1.463.604.0 (updated the
+same day), real-time protection on; `Get-MpThreatDetection` listed
+nothing for either file. Both exes import only system DLLs
+(`scripts/check-exe-imports.sh`). This says nothing about SmartScreen
+reputation or other vendors' engines; the README's FAQ covers those.
 
 ## Architecture
 

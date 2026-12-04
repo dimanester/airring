@@ -97,7 +97,14 @@ impl App {
         let mut settings = std::mem::take(&mut self.settings);
         let hovered = self.ring_hover.or(self.table.hovered);
         let pins_full = settings.pinned.len() >= settings::MAX_PINS;
-        let resp = egui::Panel::bottom("history")
+        // The ring keeps RING_MIN above the graph: in a low window the
+        // graph yields (down to its minimum) and the preference stays.
+        let (min_h, max_h) = super::yielding_range(
+            settings::HISTORY_HEIGHT,
+            *settings::HISTORY_HEIGHT.start(),
+            ui.available_height() - super::RING_MIN,
+        );
+        let mut panel = egui::Panel::bottom("history")
             .frame(Frame::new().inner_margin(egui::Margin {
                 left: 10,
                 right: 8,
@@ -106,60 +113,63 @@ impl App {
             }))
             .resizable(true)
             .default_size(settings.history_height)
-            .size_range(settings::HISTORY_HEIGHT)
-            .show(ui, |ui| {
-                let mut probes: Vec<(&'static str, egui::Rect)> = Vec::new();
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(icon::CHART)
-                            .font(theme::icon_font(13.0))
-                            .color(pal.text_dim),
-                    );
-                    ui.label(RichText::new(s.history).font(theme::semibold(13.5)));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let r = widgets::icon_button(ui, icon::CANCEL, s.toggle_history_tip, true);
-                        probes.push(("history-close", r.rect));
-                        if r.clicked() {
-                            settings.history_panel = false;
-                        }
-                        let labels: Vec<String> =
-                            HISTORY_MIN.iter().map(|&m| tr.minutes(m)).collect();
-                        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-                        let mut i = HISTORY_MIN
-                            .iter()
-                            .position(|&m| m == settings.history_min)
-                            .unwrap_or(1);
-                        if widgets::segmented(ui, "history-window", &refs, &mut i, s.history_window)
-                        {
-                            settings.history_min = HISTORY_MIN[i];
-                        }
-                        ui.add_space(4.0);
-                        let r = walk_toggle(ui, pal, s.history_walk, settings.history_walk)
-                            .on_hover_text(s.history_walk_tip);
-                        probes.push(("history-walk", r.rect));
-                        if r.clicked() {
-                            settings.history_walk = !settings.history_walk;
-                        }
-                    });
+            .size_range(min_h..=max_h);
+        if let Some(h) = super::restore_width(settings.history_height, self.panel_h, max_h) {
+            panel = panel.exact_size(h);
+        }
+        let resp = panel.show(ui, |ui| {
+            let mut probes: Vec<(&'static str, egui::Rect)> = Vec::new();
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(icon::CHART)
+                        .font(theme::icon_font(13.0))
+                        .color(pal.text_dim),
+                );
+                ui.label(RichText::new(s.history).font(theme::semibold(13.5)));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let r = widgets::icon_button(ui, icon::CANCEL, s.toggle_history_tip, true);
+                    probes.push(("history-close", r.rect));
+                    if r.clicked() {
+                        settings.history_panel = false;
+                    }
+                    let labels: Vec<String> = HISTORY_MIN.iter().map(|&m| tr.minutes(m)).collect();
+                    let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+                    let mut i = HISTORY_MIN
+                        .iter()
+                        .position(|&m| m == settings.history_min)
+                        .unwrap_or(1);
+                    if widgets::segmented(ui, "history-window", &refs, &mut i, s.history_window) {
+                        settings.history_min = HISTORY_MIN[i];
+                    }
+                    ui.add_space(4.0);
+                    let r = walk_toggle(ui, pal, s.history_walk, settings.history_walk)
+                        .on_hover_text(s.history_walk_tip);
+                    probes.push(("history-walk", r.rect));
+                    if r.clicked() {
+                        settings.history_walk = !settings.history_walk;
+                    }
                 });
-                let inp = HistoryInput {
-                    history: &self.view.history,
-                    series: &series,
-                    now_ms,
-                    window_ms: settings.history_ms(),
-                    // Three missed rounds break the line.
-                    gap_ms: interval_ms * 3 + 2_000,
-                    selected: self.selected,
-                    hovered,
-                    walk: settings.history_walk,
-                    pins_full,
-                    pal,
-                    tr,
-                };
-                let out = history_view::show(ui, &inp);
-                (out, probes)
             });
-        settings.history_height = resp.response.rect.height().round();
+            let inp = HistoryInput {
+                history: &self.view.history,
+                series: &series,
+                now_ms,
+                window_ms: settings.history_ms(),
+                // Three missed rounds break the line.
+                gap_ms: interval_ms * 3 + 2_000,
+                selected: self.selected,
+                hovered,
+                walk: settings.history_walk,
+                pins_full,
+                pal,
+                tr,
+            };
+            let out = history_view::show(ui, &inp);
+            (out, probes)
+        });
+        let shown = resp.response.rect.height().round();
+        super::remember_width(&mut settings.history_height, shown, max_h);
+        self.panel_h = shown;
         self.settings = settings;
         let (out, probes) = resp.inner;
         self.probes.extend(probes);

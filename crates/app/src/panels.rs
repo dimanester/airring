@@ -933,28 +933,56 @@ fn iface_card(ui: &mut Ui, inp: &LeftIn) {
                 r.on_hover_text(&a.description);
             }
         });
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let dot = if a.connected {
-                pal.success
-            } else {
-                pal.text_faint
-            };
-            let (r, _) = ui.allocate_exact_size(vec2(8.0, 14.0), Sense::hover());
-            ui.painter().circle_filled(r.center(), 3.5, dot);
-            ui.label(
-                RichText::new(tr.iface_state(&a.state))
-                    .size(12.0)
-                    .color(pal.text_dim),
-            );
-            ui.label(RichText::new("·").size(12.0).color(pal.text_faint));
-            let (text, color) = if a.six_ghz {
-                (s.six_possible, colors::band_color(Band::G6, pal.dark))
-            } else {
-                (s.six_no, pal.text_faint)
-            };
-            ui.label(RichText::new(text).size(12.0).color(color))
+        // State · 6 GHz hint on one line; on a narrow panel the hint gets
+        // a line of its own (under the state, without the separator)
+        // rather than widening the card.
+        let state = tr.iface_state(&a.state);
+        let (hint, hint_color) = if a.six_ghz {
+            (s.six_possible, colors::band_color(Band::G6, pal.dark))
+        } else {
+            (s.six_no, pal.text_faint)
+        };
+        let font = egui::FontId::proportional(12.0);
+        let width = |t: &str| {
+            ui.painter()
+                .layout_no_wrap(t.to_string(), font.clone(), pal.text)
+                .size()
+                .x
+        };
+        let one_line = 8.0 + 6.0 + width(&state) + 6.0 + width("·") + 6.0 + width(hint)
+            <= ui.available_width();
+        let hint_label = |ui: &mut Ui| {
+            ui.label(RichText::new(hint).size(12.0).color(hint_color))
                 .on_hover_text(s.six_tip);
+        };
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            if !one_line {
+                // Text-high rows, so the hint sits right under the state.
+                ui.spacing_mut().interact_size.y = 16.0;
+            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let dot = if a.connected {
+                    pal.success
+                } else {
+                    pal.text_faint
+                };
+                let (r, _) = ui.allocate_exact_size(vec2(8.0, 14.0), Sense::hover());
+                ui.painter().circle_filled(r.center(), 3.5, dot);
+                ui.label(RichText::new(&state).size(12.0).color(pal.text_dim));
+                if one_line {
+                    ui.label(RichText::new("·").size(12.0).color(pal.text_faint));
+                    hint_label(ui);
+                }
+            });
+            if !one_line {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.add_space(14.0);
+                    hint_label(ui);
+                });
+            }
         });
     });
 }

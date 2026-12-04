@@ -50,6 +50,7 @@ mod support;
 mod theme;
 mod widgets;
 
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -155,15 +156,24 @@ fn crash_file() -> PathBuf {
     std::env::temp_dir().join("airring-crash.txt")
 }
 
+/// What a crash note says instead of a formatted panic message.
+const MESSAGE_WITHHELD: &str = "(message withheld: it may name networks)";
+
 /// The text of a crash note: version, thread, location and message only
 /// (no paths beyond the source file, nothing about the airspace).
+///
+/// Only a constant message (a `&'static str` payload, such as
+/// `panic!("literal")` or `unwrap()` on `None`) is written. A formatted
+/// one (`String` payload) can quote runtime text: a str slicing panic
+/// repeats part of the string, and a `format!` message may carry an SSID
+/// or a BSSID, so it is withheld.
 fn crash_note(info: &std::panic::PanicHookInfo<'_>) -> String {
-    let msg = info
-        .payload()
-        .downcast_ref::<&str>()
-        .map(|s| s.to_string())
-        .or_else(|| info.payload().downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "(no message)".into());
+    let payload = info.payload();
+    let msg = match payload.downcast_ref::<&str>() {
+        Some(s) => (*s).to_string(),
+        None if payload.is::<String>() => MESSAGE_WITHHELD.to_string(),
+        None => "(no message)".to_string(),
+    };
     let loc = info
         .location()
         .map(|l| format!("{}:{}", l.file(), l.line()))
@@ -207,14 +217,16 @@ fn main() -> eframe::Result {
         Ok(a) => a,
         Err(e) => {
             let console = console::attach();
-            eprintln!("airring: {e}\n\n{HELP}");
+            // Write errors (a closed pipe) are ignored: `eprintln!` and
+            // `println!` would panic on them.
+            let _ = writeln!(std::io::stderr(), "airring: {e}\n\n{HELP}");
             console.finish();
             std::process::exit(2);
         }
     };
     if args.help {
         let console = console::attach();
-        println!("{HELP}");
+        let _ = writeln!(std::io::stdout(), "{HELP}");
         console.finish();
         return Ok(());
     }
@@ -266,7 +278,7 @@ fn main() -> eframe::Result {
 
 /// Shows a modal error message box (Windows) or prints to stderr.
 fn fatal_message(text: &str) {
-    eprintln!("airring: {text}");
+    let _ = writeln!(std::io::stderr(), "airring: {text}");
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
@@ -330,12 +342,31 @@ mod tests {
         std::panic::set_hook(Box::new(move |info| {
             *n2.lock().unwrap() = crash_note(info);
         }));
-        let _ = std::panic::catch_unwind(|| panic!("boom {}", 42));
+        let take = || std::mem::take(&mut *note.lock().unwrap());
+        // A constant message is kept, with the place.
+        let _ = std::panic::catch_unwind(|| panic!("boom"));
+        let constant = take();
+        // A formatted one may quote an SSID: withheld.
+        let ssid = "Kitchen-5G";
+        let _ = std::panic::catch_unwind(|| panic!("no channel for {ssid}"));
+        let formatted = take();
+        // So is a str slicing panic, which quotes the string.
+        let name = String::from("Привіт-мережа");
+        let _ = std::panic::catch_unwind(|| name[..1].len());
+        let sliced = take();
         std::panic::set_hook(prev);
-        let note = note.lock().unwrap().clone();
-        assert!(note.starts_with("AirRing "), "{note}");
-        assert!(note.contains("boom 42"), "{note}");
-        assert!(note.contains("main.rs:"), "{note}");
+        assert!(constant.starts_with("AirRing "), "{constant}");
+        assert!(constant.contains("boom"), "{constant}");
+        assert!(constant.contains("main.rs:"), "{constant}");
+        assert!(formatted.contains("main.rs:"), "{formatted}");
+        for note in [&formatted, &sliced] {
+            assert!(note.starts_with("AirRing "), "{note}");
+            assert!(note.contains(MESSAGE_WITHHELD), "{note}");
+            assert!(
+                !note.contains("Kitchen") && !note.contains("Привіт"),
+                "{note}"
+            );
+        }
         assert!(crash_file().ends_with("airring-crash.txt"));
     }
 }

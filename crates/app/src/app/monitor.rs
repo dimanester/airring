@@ -6,8 +6,12 @@
 //!
 //! The loop (`airring_engine::start`) runs on its own thread and sends
 //! [`Event`]s into a bounded channel. A small forwarding thread moves them
-//! into an unbounded one and wakes the UI (`request_repaint`), so the
-//! window draws a frame per event and none in between. Dropping
+//! into a second bounded one ([`APP_QUEUE`]) and wakes the UI
+//! (`request_repaint`), so the window draws a frame per event and none in
+//! between. The app drains it in `App::logic` too, which eframe runs while
+//! the window is minimized; should the UI still fall behind, snapshots
+//! that find the queue full are dropped (as the engine does) and other
+//! events wait, so memory stays bounded. Dropping
 //! [`Monitor`] stops the loop (the engine joins its thread for at most
 //! `JOIN_TIMEOUT`); the forwarding thread ends when the loop's sender
 //! goes away.
@@ -16,7 +20,7 @@
 //! the view drops the older ones by the setting, so changing it needs no
 //! restart.
 
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError};
 use std::time::Duration;
 
 use airring_core::bss::Observation;
@@ -29,6 +33,34 @@ use eframe::egui::Context;
 use super::{App, DemoMode};
 use crate::model::{DEMO_SEED, Status};
 use crate::settings::{STALE_S, Settings};
+
+/// Events the forwarding thread holds for the UI at most.
+pub(crate) const APP_QUEUE: usize = 64;
+
+/// Moves events from `from` to `to` and calls `wake` after each one
+/// delivered, until either side is gone. An event that finds `to` full is dropped
+/// when `droppable` says so (snapshots: a newer one follows); any other
+/// waits for room.
+pub(crate) fn forward<T>(
+    from: &Receiver<T>,
+    to: &SyncSender<T>,
+    droppable: impl Fn(&T) -> bool,
+    wake: impl Fn(),
+) {
+    while let Ok(ev) = from.recv() {
+        match to.try_send(ev) {
+            Ok(()) => {}
+            Err(TrySendError::Full(ev)) if droppable(&ev) => continue,
+            Err(TrySendError::Full(ev)) => {
+                if to.send(ev).is_err() {
+                    return;
+                }
+            }
+            Err(TrySendError::Disconnected(_)) => return,
+        }
+        wake();
+    }
+}
 
 /// When the demo adapter disappears (`--demo=gone`), ms after the start.
 const DEMO_GONE_AT_MS: u64 = 4_000;
@@ -50,17 +82,17 @@ impl Monitor {
         sim: Option<SimControl>,
     ) -> Monitor {
         let (handle, engine_rx) = airring_engine::start(backend, cfg);
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::sync_channel(APP_QUEUE);
         let ctx2 = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("airring-events".into())
             .spawn(move || {
-                while let Ok(ev) = engine_rx.recv() {
-                    if tx.send(ev).is_err() {
-                        break;
-                    }
-                    ctx2.request_repaint();
-                }
+                forward(
+                    &engine_rx,
+                    &tx,
+                    |ev| matches!(ev, Event::Snapshot(_)),
+                    || ctx2.request_repaint(),
+                );
             });
         if let Err(e) = spawned {
             eprintln!("[airring] event thread: {e}");
@@ -356,6 +388,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_forwarder_stays_bounded_when_the_ui_falls_behind() {
+        use std::sync::mpsc::{channel, sync_channel};
+        use std::time::Duration;
+        // Even numbers stand for snapshots (droppable), odd ones for the
+        // other events.
+        let snapshot = |v: &u32| v.is_multiple_of(2);
+        // A long minimized stretch: 10 000 snapshots nobody reads. The
+        // queue keeps the first APP_QUEUE, the rest are dropped.
+        let (engine_tx, engine_rx) = channel::<u32>();
+        let (tx, rx) = sync_channel(APP_QUEUE);
+        for k in 0..10_000u32 {
+            engine_tx.send(k * 2).unwrap();
+        }
+        drop(engine_tx);
+        let wakes = std::cell::Cell::new(0);
+        forward(&engine_rx, &tx, snapshot, || wakes.set(wakes.get() + 1));
+        let got: Vec<u32> = rx.try_iter().collect();
+        assert_eq!(
+            got,
+            (0..APP_QUEUE as u32).map(|k| k * 2).collect::<Vec<_>>()
+        );
+        assert_eq!(wakes.get(), APP_QUEUE, "no wake-up for a dropped snapshot");
+        // Any other event waits for room instead.
+        let (engine_tx, engine_rx) = channel::<u32>();
+        let (tx, rx) = sync_channel(1);
+        engine_tx.send(0).unwrap();
+        engine_tx.send(1).unwrap();
+        drop(engine_tx);
+        let t = std::thread::spawn(move || forward(&engine_rx, &tx, snapshot, || {}));
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(0));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(1));
+        t.join().unwrap();
+        // The UI side gone: the forwarder ends.
+        let (engine_tx, engine_rx) = channel::<u32>();
+        let (tx, rx) = sync_channel(1);
+        drop(rx);
+        engine_tx.send(1).unwrap();
+        forward(&engine_rx, &tx, |_| false, || {});
+    }
+
+    #[test]
     fn the_crowded_demo_is_four_distinct_airspaces() {
         let base = airring_core::synth::demo_airspace(DEMO_SEED).observations(6_000);
         let all = shape(base.clone(), DemoMode::Crowded);
@@ -373,6 +447,64 @@ mod tests {
         }
         // Deterministic.
         assert_eq!(crowd_copy(&base[0], 2), crowd_copy(&base[0], 2));
+    }
+
+    /// The advice of a demo variant at 6 s.
+    fn advice_of(mode: DemoMode) -> airring_core::advice::Advice {
+        let base = airring_core::synth::demo_airspace(DEMO_SEED).observations(6_000);
+        let bss: Vec<Bss> = shape(base, mode)
+            .iter()
+            .filter_map(Bss::from_observation)
+            .collect();
+        let own = bss.iter().find(|b| b.connected).map(|b| b.bssid);
+        airring_core::advice::advise(bss.iter(), own)
+    }
+
+    #[test]
+    fn the_crowded_advice_reads_calm_and_honest() {
+        use crate::advice_view::{BandScale, Standing, busy_note, standing};
+        use crate::i18n::Tr;
+        let a = advice_of(DemoMode::Crowded);
+        let ba = a.band(Band::G2_4).expect("2.4 GHz advice");
+        // The ranking: 11 is the quietest of 1/6/11; 13 is quieter but
+        // not every device sees it, so it follows.
+        let first = &ba.candidates[0];
+        assert_eq!(first.channel, 11);
+        let plain = |ch: u16| ba.candidates.iter().find(|c| c.channel == ch).unwrap();
+        assert!(first.score < plain(1).score && first.score < plain(6).score);
+        assert!(plain(13).score < first.score && plain(13).limited_clients);
+        // The recommended option never reads as a warning, and the band
+        // says why: every channel is busy, 11 is the least crowded of
+        // those without caveats.
+        let scale = BandScale::of(ba);
+        assert_ne!(standing(first, &scale), Standing::Poor);
+        for lang in [airring_core::Lang::En, airring_core::Lang::Uk] {
+            let note = busy_note(Tr::new(lang), ba).expect("a busy band");
+            assert!(note.contains("11"), "{note}");
+        }
+        let en = busy_note(Tr::new(airring_core::Lang::En), ba).unwrap();
+        assert!(en.contains("without caveats"), "{en}");
+        // 5 GHz: the own block (36) stays first next to the quieter DFS
+        // one, not red either.
+        let b5 = a.band(Band::G5).unwrap();
+        assert_eq!(b5.candidates[0].channel, 36);
+        assert_ne!(
+            standing(&b5.candidates[0], &BandScale::of(b5)),
+            Standing::Poor
+        );
+        // The ordinary demo is not called busy anywhere.
+        let calm = advice_of(DemoMode::Normal);
+        for ba in &calm.bands {
+            assert!(
+                busy_note(Tr::new(airring_core::Lang::En), ba).is_none(),
+                "{:?}",
+                ba.band
+            );
+            assert_ne!(
+                standing(&ba.candidates[0], &BandScale::of(ba)),
+                Standing::Poor
+            );
+        }
     }
 
     #[test]
